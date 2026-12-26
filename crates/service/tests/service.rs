@@ -1517,3 +1517,53 @@ fn handwriting_recognition_is_refused_where_the_device_cannot_do_it() {
         "recognize_ink: image must be string"
     );
 }
+
+#[test]
+fn the_update_question_is_asked_once_and_remembered_app_wide() {
+    let d = tempdir().unwrap();
+    let mk = |updates: Option<&'static str>| {
+        let mut c = cfg(d.path());
+        c.app_state_path = Some(d.path().join("app.json"));
+        c.updates = updates;
+        Service::new(c)
+    };
+    // iPhone, iPad and the test host: no update check, nothing to ask
+    let s = mk(None);
+    let st = call(&s, "status", json!({})).unwrap();
+    assert_eq!(st["updates"], Value::Null);
+    assert_eq!(st["update_check"], Value::Null);
+    assert_eq!(
+        call(&s, "set_update_check", json!({"on": true})).unwrap_err(),
+        ApiError::NotFound
+    );
+    assert!(call(&s, "check_update", json!({})).is_err());
+    assert!(call(&s, "install_update", json!({})).is_err());
+    drop(s);
+
+    // a computer: not asked yet, then the answer is kept, also while locked and after a restart
+    let s = mk(Some("install"));
+    let st = call(&s, "status", json!({})).unwrap();
+    assert_eq!(st["updates"], "install");
+    assert_eq!(st["update_check"], Value::Null, "not asked yet");
+    assert!(call(&s, "set_update_check", json!({"on": "yes"})).is_err());
+    assert!(call(&s, "set_update_check", json!({})).is_err());
+    call(&s, "set_update_check", json!({"on": false})).unwrap();
+    assert_eq!(
+        call(&s, "status", json!({})).unwrap()["update_check"],
+        false
+    );
+    drop(s);
+    let s = mk(Some("install"));
+    assert_eq!(
+        call(&s, "status", json!({})).unwrap()["update_check"],
+        false
+    );
+    call(&s, "set_update_check", json!({"on": true})).unwrap();
+    drop(s);
+    let s = mk(Some("notify"));
+    let st = call(&s, "status", json!({})).unwrap();
+    assert_eq!(
+        (st["updates"].clone(), st["update_check"].clone()),
+        (json!("notify"), json!(true))
+    );
+}
