@@ -152,5 +152,5 @@ jobs:
           python3 -m venv .venv
           .venv/bin/pip install --require-hashes --no-deps -r tests/requirements.txt
           .venv/bin/python -m playwright install --with-deps chromium
-      # the same command as locally: the five suites in parallel, each with its own vault and port
+      # the same command as locally: the six suites in parallel, each with its own vault and port
       - run: scripts/test.sh browser

@@ -6,7 +6,7 @@
 #
 #   scripts/test.sh fast     ~35 s: format, lint, every Rust test (debug), UI safety, types, strings.
 #                            The pre-commit hook runs this.
-#   scripts/test.sh browser  the five browser suites, in parallel, against a release test host.
+#   scripts/test.sh browser  the six browser suites, in parallel, against a release test host.
 #   scripts/test.sh gate     the release gate (scripts/check.sh: release tests, audit, deny, secrets).
 #   scripts/test.sh full     gate, then browser. Required before a push (scripts/guard.sh checks it).
 #   scripts/test.sh ios      iPhone/iPad simulator app            (Mac)
@@ -54,7 +54,7 @@ browser() {
   local host="${CARGO_TARGET_DIR:-target}/release/ctrlaltnotes-test-host" logs
   logs="$(mktemp -d)"
   step "browser suites, in parallel (each has its own vault, port and browser)"
-  local pids=() names=(e2e_ui e2e_phone import_formats md_features md_robustness) start=$SECONDS
+  local pids=() names=(e2e_ui e2e_phone e2e_updates import_formats md_features md_robustness) start=$SECONDS
   for t in "${names[@]}"; do
     case "$t" in md_*) "$PY" "tests/$t.py" > "$logs/$t.log" 2>&1 & ;;
                  *)    "$PY" "tests/$t.py" "$host" > "$logs/$t.log" 2>&1 & ;; esac
