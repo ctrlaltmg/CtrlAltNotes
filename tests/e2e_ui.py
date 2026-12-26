@@ -288,7 +288,12 @@ try:
               all(b"Plan" not in open(os.path.join(cloud, "objects", f), "rb").read() for f in cloud_files))
 
         # ---------------------------------------------------------------- lock / unlock
+        # a change made just before locking reaches the sync folder at once, not at the next unlock
+        before = len(done())
+        extra = page.evaluate("() => window.CAN.call('create_note', { title: 'Written just before locking', body: 'x' })")["id"]
         page.get_by_role("button", name="Lock", exact=True).click()
+        expect(page.get_by_role("button", name="Unlock", exact=True)).to_be_visible()
+        check("Lock syncs the last change first (%d -> %d objects)" % (before, len(done())), len(done()) > before)
         expect(page.get_by_role("button", name="Unlock", exact=True)).to_be_visible()
         check("lock screen shown")
         check("no language choice on the unlock screen", page.locator(".langs, .lang").count() == 0)
@@ -301,6 +306,8 @@ try:
         page.get_by_role("button", name="Unlock", exact=True).click()
         expect(page.locator("#tree").get_by_text("Plan")).to_be_visible()
         check("unlock with password")
+        # remove that note again, so the checks below see the same notes as before
+        page.evaluate("async (id) => { await window.CAN.call('trash_item', { id }); await window.CAN.call('delete_forever', { id }); }", extra)
 
         # ---------------------------------------------------------------- events and the background cover
         check("the test host has no event channel and is not a phone",
