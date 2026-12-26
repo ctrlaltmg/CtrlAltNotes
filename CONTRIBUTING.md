@@ -18,7 +18,7 @@ crates/test-host/ localhost HTTP host the browser test suites drive (never relea
 app/              Tauri 2 app: macOS, Windows, Linux, iOS and Android
 ui/               the single front end (HTML/CSS/JS, no framework, no build step)
 docs/technical/   technical documentation, published at ctrlaltnotes.com/docs
-docs/             security design, architecture and pentest notes, README media
+docs/             README media, interface translations, VEX statements
 brand/            icon and logo generator
 tests/            browser end-to-end and Markdown robustness tests
 scripts/check.sh  the release gate
