@@ -175,6 +175,65 @@ mod phone {
                 .map_err(|e| e.to_string())?;
             Ok(r.text)
         }
+        /// Android: GET one of the update addresses (HTTPS only), at most `max_bytes`.
+        pub fn fetch_text(&self, url: &str, max_bytes: u64) -> Result<String, String> {
+            #[derive(Serialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A<'a> {
+                url: &'a str,
+                max_bytes: u64,
+            }
+            #[derive(Deserialize)]
+            struct T {
+                text: String,
+            }
+            let r: T = self
+                .0
+                .run_mobile_plugin("fetchText", A { url, max_bytes })
+                .map_err(|e| e.to_string())?;
+            Ok(r.text)
+        }
+        /// Android: download an update file from the project's releases into `path` (inside the
+        /// app's data folder), at most `max_bytes`.
+        pub fn download(&self, url: &str, path: &str, max_bytes: u64) -> Result<(), String> {
+            #[derive(Serialize)]
+            #[serde(rename_all = "camelCase")]
+            struct A<'a> {
+                url: &'a str,
+                path: &'a str,
+                max_bytes: u64,
+            }
+            let _: Done = self
+                .0
+                .run_mobile_plugin(
+                    "download",
+                    A {
+                        url,
+                        path,
+                        max_bytes,
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        }
+        /// Android: hand the (already checked) update at `path` to the system installer. `true`
+        /// when the installer started; `false` when the person must first allow this app to
+        /// install updates (Android has opened that setting).
+        pub fn install_apk(&self, path: &str) -> Result<bool, String> {
+            #[derive(Serialize)]
+            struct A<'a> {
+                path: &'a str,
+            }
+            #[derive(Deserialize)]
+            struct S {
+                status: String,
+            }
+            let r: S = self
+                .0
+                .run_mobile_plugin("installApk", A { path })
+                .map_err(|e| e.to_string())?;
+            Ok(r.status == "started")
+        }
         /// Give back the lasting permission to the document.
         pub fn release(&self, uri: &str) -> Result<(), String> {
             let _: Done = self

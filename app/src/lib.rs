@@ -20,6 +20,8 @@
 
 #[cfg(mobile)]
 mod phone;
+#[cfg(any(desktop, target_os = "android"))]
+mod update;
 
 use ctrlaltnotes_service::{ApiError, Service, ServiceConfig};
 use serde_json::Value;
@@ -99,7 +101,15 @@ async fn rpc(
     cmd: String,
     args: Value,
 ) -> Result<Value, String> {
+    #[cfg(desktop)]
+    if let Some(r) = update::handle(&app, svc.inner(), &cmd, &args).await {
+        return r.map_err(|e| e.wire());
+    }
     let run = || -> Result<Value, ApiError> {
+        #[cfg(target_os = "android")]
+        if let Some(r) = update::handle(&app, svc.inner(), &cmd, &args) {
+            return r;
+        }
         #[cfg(mobile)]
         if let Some(r) = phone::handle(&app, svc.inner(), &cmd, &args) {
             return r;
@@ -199,6 +209,18 @@ pub fn run() {
     let app = app
         .plugin(tauri_plugin_can_files::init())
         .manage(phone::SyncLock::default());
+    #[cfg(any(desktop, target_os = "android"))]
+    let app = app.manage(update::Pending::default());
+    // the updater (computers) only in builds that carry the update key
+    #[cfg(desktop)]
+    let app = match update::mode() {
+        Some(_) => app.plugin(
+            tauri_plugin_updater::Builder::new()
+                .pubkey(ctrlaltnotes_update::PUBLIC_KEY)
+                .build(),
+        ),
+        None => app,
+    };
     let app = app
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
@@ -207,6 +229,10 @@ pub fn run() {
             cfg.app_state_path = Some(dir.join("app.json"));
             cfg.can_pick_paths = cfg!(desktop);
             cfg.mobile = cfg!(mobile);
+            #[cfg(any(desktop, target_os = "android"))]
+            {
+                cfg.updates = update::mode();
+            }
             app.manage(Service::new(cfg));
             Ok(())
         })

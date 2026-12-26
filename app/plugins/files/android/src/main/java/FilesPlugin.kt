@@ -4,12 +4,24 @@
 // keep the permission across restarts, and copy it to or from a private local file. Only the
 // app's Rust side calls this (the web page has no permission for it), and every local path must
 // be inside the app's own data folder.
+// Updates (docs/technical/25-updates.md): fetch the update feed, download an update, and hand it
+// to Android's installer. Only the two update addresses are reachable, over HTTPS; the Rust side
+// checks the download's signature before it asks for the install, and Android itself refuses an
+// APK that is not signed with the app's own key or is older than the installed version.
 package app.ctrlaltnotes.files
 
 import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
+import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.activity.result.ActivityResult
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -22,6 +34,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
 
 @InvokeArg
 class PickArgs {
@@ -38,6 +52,24 @@ class CopyArgs {
 @InvokeArg
 class UriArgs {
   lateinit var uri: String
+}
+
+@InvokeArg
+class FetchArgs {
+  lateinit var url: String
+  var maxBytes: Long = 0
+}
+
+@InvokeArg
+class DownloadArgs {
+  lateinit var url: String
+  lateinit var path: String
+  var maxBytes: Long = 0
+}
+
+@InvokeArg
+class PathArgs {
+  lateinit var path: String
 }
 
 @TauriPlugin
@@ -149,6 +181,163 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
       // already gone: nothing to give back
     }
     invoke.resolve(JSObject())
+  }
+
+  // ---- updates
+
+  /** The only addresses the app ever asks for: the update feed and the project's releases. */
+  private val updateAddresses = listOf(
+    "https://ctrlaltnotes.com/update.json",
+    "https://github.com/ctrlaltmg/ctrlaltnotes/releases/download/",
+  )
+
+  /** Open an HTTPS GET, following at most five redirects, each to HTTPS (GitHub sends release
+   * files from its download host). No cookies, no identifiers: a plain request. */
+  private fun open(url: String): HttpsURLConnection {
+    if (updateAddresses.none { url.startsWith(it) }) throw Exception("not an update address")
+    var u = URL(url)
+    for (hop in 0..5) {
+      if (u.protocol != "https") throw Exception("updates are only fetched over HTTPS")
+      val c = u.openConnection() as HttpsURLConnection
+      c.instanceFollowRedirects = false
+      c.useCaches = false
+      c.connectTimeout = 20_000
+      c.readTimeout = 30_000
+      c.setRequestProperty("User-Agent", "CtrlAltNotes")
+      val code = c.responseCode
+      if (code in 300..399) {
+        val to = c.getHeaderField("Location") ?: throw Exception("a redirect without a target")
+        c.disconnect()
+        u = URL(u, to)
+        continue
+      }
+      if (code != 200) {
+        c.disconnect()
+        throw Exception("the server answered $code")
+      }
+      return c
+    }
+    throw Exception("too many redirects")
+  }
+
+  private fun copyCapped(input: InputStream, out: OutputStream, max: Long): Long {
+    var total = 0L
+    val buf = ByteArray(64 * 1024)
+    while (true) {
+      val n = input.read(buf)
+      if (n < 0) break
+      total += n
+      if (total > max) throw Exception("the download is larger than expected")
+      out.write(buf, 0, n)
+    }
+    return total
+  }
+
+  /** Network work never runs on the main thread. */
+  private fun background(invoke: Invoke, fallback: String, work: () -> JSObject) {
+    Thread {
+      try {
+        invoke.resolve(work())
+      } catch (ex: Exception) {
+        invoke.reject(ex.message ?: fallback)
+      }
+    }.start()
+  }
+
+  @Command
+  fun fetchText(invoke: Invoke) {
+    val args = invoke.parseArgs(FetchArgs::class.java)
+    background(invoke, "could not check for updates") {
+      val c = open(args.url)
+      val bytes = java.io.ByteArrayOutputStream()
+      try {
+        c.inputStream.use { copyCapped(it, bytes, args.maxBytes) }
+      } finally {
+        c.disconnect()
+      }
+      JSObject().put("text", String(bytes.toByteArray(), Charsets.UTF_8))
+    }
+  }
+
+  @Command
+  fun download(invoke: Invoke) {
+    val args = invoke.parseArgs(DownloadArgs::class.java)
+    background(invoke, "could not download the update") {
+      val dest = privateFile(args.path)
+      dest.parentFile?.mkdirs()
+      val tmp = File(dest.parentFile, dest.name + ".part")
+      val c = open(args.url)
+      try {
+        c.inputStream.use { inp -> FileOutputStream(tmp).use { out -> copyCapped(inp, out, args.maxBytes); out.fd.sync() } }
+      } catch (ex: Exception) {
+        tmp.delete()
+        throw ex
+      } finally {
+        c.disconnect()
+      }
+      if (!tmp.renameTo(dest)) throw Exception("could not store the update")
+      JSObject()
+    }
+  }
+
+  private val installStatus = activity.packageName + ".UPDATE_STATUS"
+  private var receiver: BroadcastReceiver? = null
+
+  /** Android asks the person to confirm the install; the request to do so arrives here. */
+  private fun listen() {
+    if (receiver != null) return
+    val r = object : BroadcastReceiver() {
+      override fun onReceive(context: Context, intent: Intent) {
+        if (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -999) != PackageInstaller.STATUS_PENDING_USER_ACTION) return
+        val confirm = if (Build.VERSION.SDK_INT >= 33) {
+          intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+        } else {
+          @Suppress("DEPRECATION")
+          intent.getParcelableExtra(Intent.EXTRA_INTENT)
+        } ?: return
+        confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        activity.startActivity(confirm)
+      }
+    }
+    ContextCompat.registerReceiver(activity, r, IntentFilter(installStatus), ContextCompat.RECEIVER_NOT_EXPORTED)
+    receiver = r
+  }
+
+  /** Hand a downloaded (and already checked) update to Android's installer. Answers
+   * `permission` when the person first has to allow this app to install updates. */
+  @Command
+  fun installApk(invoke: Invoke) {
+    val args = invoke.parseArgs(PathArgs::class.java)
+    background(invoke, "could not install the update") {
+      val f = privateFile(args.path)
+      if (!f.isFile) throw Exception("no update to install")
+      val ret = JSObject()
+      if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
+        activity.startActivity(
+          Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        ret.put("status", "permission")
+      } else {
+        listen()
+        val installer = activity.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(activity.packageName)
+        val id = installer.createSession(params)
+        installer.openSession(id).use { s ->
+          s.openWrite("update.apk", 0, f.length()).use { out ->
+            f.inputStream().use { it.copyTo(out, 64 * 1024) }
+            s.fsync(out)
+          }
+          val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+          val pending = PendingIntent.getBroadcast(activity, id, Intent(installStatus).setPackage(activity.packageName), flags)
+          s.commit(pending.intentSender)
+        }
+        ret.put("status", "started")
+      }
+      f.delete()
+      ret
+    }
   }
 
   private fun privateFile(path: String): File {
