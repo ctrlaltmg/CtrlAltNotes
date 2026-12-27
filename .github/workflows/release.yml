@@ -5,6 +5,11 @@
 #     ANDROID_KEY_ALIAS is set (the key is created once on a trusted machine, see
 #     docs/technical/11-building.md; it never changes, or phones would refuse updates),
 #   * SHA256SUMS,
+#   * update files and update.json, when the repository variable UPDATES is "true": every file an
+#     app installs as an update (the Mac .app.tar.gz, the Windows installer, the AppImage, the APK)
+#     gets a .sig from the project's update key, made after code signing so it covers the exact
+#     bytes people download (docs/technical/25-updates.md); update.json lists them and is
+#     published with the website,
 #   * a CycloneDX SBOM of the Rust dependencies,
 #   * SLSA build-provenance attestations for every file (verify with `gh attestation verify`).
 # Nothing is published until you review the draft and press "Publish release".
@@ -198,6 +203,35 @@ jobs:
             if ($sig.Status -ne 'Valid') { throw "$($_.Name) has no valid signature: $($sig.Status)" }
             Copy-Item $_.FullName target/release/bundle/nsis/ -Force
           }
+      # ---- update signatures (docs/technical/25-updates.md), on the final, code-signed files
+      - name: Update files and signatures
+        if: vars.UPDATES == 'true'
+        shell: bash
+        env:
+          CAN_UPDATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          CAN_UPDATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "$CAN_UPDATE_KEY" ] || { echo "::error::UPDATES is true but the secret TAURI_SIGNING_PRIVATE_KEY is not set in the release environment"; exit 1; }
+          ver="${GITHUB_REF_NAME#v}"
+          files=()
+          case "$RUNNER_OS" in
+            macOS)
+              app=$(find target -maxdepth 6 -path '*/release/bundle/macos/CtrlAltNotes.app' | head -1)
+              test -n "$app"
+              out="$(dirname "$app")/CtrlAltNotes_${ver}_universal.app.tar.gz"
+              # the signed, notarized and stapled app, as the updater unpacks it (no AppleDouble files)
+              COPYFILE_DISABLE=1 tar -czf "$out" -C "$(dirname "$app")" CtrlAltNotes.app
+              files+=("$out") ;;
+            Windows) files+=(target/release/bundle/nsis/CtrlAltNotes_"${ver}"_x64-setup.exe) ;;
+            Linux) files+=(target/release/bundle/appimage/CtrlAltNotes_"${ver}"_amd64.AppImage) ;;
+          esac
+          for f in "${files[@]}"; do
+            test -f "$f" || { echo "::error::no update file $f"; exit 1; }
+            TAURI_SIGNING_PRIVATE_KEY="$CAN_UPDATE_KEY" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$CAN_UPDATE_KEY_PASSWORD" \
+              cargo tauri signer sign "$f" > /dev/null
+            test -s "$f.sig"
+          done
       - name: Collect files
         shell: bash
         run: |
@@ -205,7 +239,7 @@ jobs:
           mkdir -p dist
           ver="${GITHUB_REF_NAME#v}"
           # only our own packages: Tauri also keeps its downloaded tools (linuxdeploy-*.AppImage) in bundle/
-          find target -path '*/release/bundle/*' -type f -name 'CtrlAltNotes*' \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -exec cp {} dist/ \;
+          find target -path '*/release/bundle/*' -type f -name 'CtrlAltNotes*' \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.app.tar.gz' -o -name '*.sig' \) -exec cp {} dist/ \;
           if ls dist | grep -v '^CtrlAltNotes' | grep -q .; then echo "unexpected files in dist:"; ls dist; exit 1; fi
           ls -la dist
           test "$(ls dist | wc -l)" -ge 1
@@ -298,6 +332,19 @@ jobs:
           sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$out" | head -1 > dist/android-signing-certificate-sha256.txt
           test -s dist/android-signing-certificate-sha256.txt || { echo "::error::no certificate fingerprint in the apksigner output"; exit 1; }
           ls -la dist
+      - name: Update signature (docs/technical/25-updates.md)
+        if: vars.UPDATES == 'true'
+        shell: bash
+        env:
+          CAN_UPDATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          CAN_UPDATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "$CAN_UPDATE_KEY" ] || { echo "::error::UPDATES is true but the secret TAURI_SIGNING_PRIVATE_KEY is not set in the release environment"; exit 1; }
+          apk="dist/CtrlAltNotes_${GITHUB_REF_NAME#v}_android.apk"
+          TAURI_SIGNING_PRIVATE_KEY="$CAN_UPDATE_KEY" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$CAN_UPDATE_KEY_PASSWORD" \
+            cargo tauri signer sign "$apk" > /dev/null
+          test -s "$apk.sig"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-android
@@ -426,6 +473,12 @@ jobs:
           done
       - name: License
         run: cp LICENSE dist/LICENSE.txt     # the AGPL text travels with every release
+      - name: Update feed (update.json, published with the website)
+        if: vars.UPDATES == 'true'
+        run: |
+          set -euo pipefail
+          python3 scripts/update-feed.py dist "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" > dist/update.json
+          cat dist/update.json
       - name: Checksums
         run: |
           set -euo pipefail
@@ -454,6 +507,8 @@ jobs:
             android_row="| Android 9+ (phones, tablets, foldables) | \`_android.apk\` |"
             android_note="Android: the app is signed with the project's key; its certificate SHA-256 is \`${cert}\`. Every update must show the same value."
           fi
+          update_note=""
+          if [ -f dist/update.json ]; then update_note="Updates: the apps on computers and Android offer this version once the website is published (\`update.json\`). The \`.app.tar.gz\` and the \`.sig\` files are for the apps' updater, which checks each signature before installing."; fi
           ios_note="iPhone and iPad: not in this release yet (Apple only installs apps through the App Store or TestFlight)."
           if [ "$IOS_TESTFLIGHT" = true ]; then ios_note="iPhone and iPad: this version is on TestFlight; see https://ctrlaltnotes.com/#download for the invitation link."; fi
           cat > notes.md <<NOTES
@@ -469,6 +524,8 @@ jobs:
           ${android_row}
 
           ${ios_note}
+
+          ${update_note}
 
           ### Verify before you install
           ${SIGNING_NOTE} ${android_note} Either way, you can check that a file is exactly what this repository built:

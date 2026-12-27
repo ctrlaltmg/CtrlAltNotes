@@ -101,6 +101,12 @@ pub const COMMANDS: &[Command] = &[
     c("join_vault", &[req("kind", Str), req("password", Str)]),
     c("set_theme", &[req("theme", Str)]),
     c("set_language", &[req("language", Str)]),
+    c("set_update_check", &[req("on", Bool)]),
+    // answered by the app shell (desktop, Android); elsewhere refused
+    c("check_update", &[opt("auto", Bool)]),
+    c("install_update", &[]),
+    // checked here, opened by the app shell
+    c("open_link", &[req("url", Str)]),
     c("open_vault_folder", &[]),
     c("use_default_vault", &[]),
     c("lock", &[]),

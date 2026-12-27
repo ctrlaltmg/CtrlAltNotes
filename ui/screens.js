@@ -8,6 +8,7 @@ import { dialog } from './menus.js';
 import { newPasswordFields } from './passwords.js';
 import { chooseSync } from './settings.js';
 import { draw } from './sidebar.js';
+import { afterUnlock } from './updates.js';
 
 /* ---------- screens: first run ---------- */
 /* Step 1 of the first run: the language, before anything else. Later it is changed in Settings
@@ -178,6 +179,7 @@ export async function refreshStatus() {
   const st = await api('status');
   S.sync = st.sync; S.syncLabel = st.sync_label || ''; S.canPick = !!st.can_pick; S.canPickFile = !!st.can_pick_file; S.deviceQuick = !!st.device_quick; S.deviceQuickKind = st.device_quick_kind || ''; S.mobile = !!st.mobile; S.inkText = !!st.ink_text; document.documentElement.classList.toggle('phone', S.mobile); S.idle = st.idle_lock || 300; S.quick = !!st.quick;
   S.vaultCustom = !!st.vault_custom; S.vaultLabel = st.vault_label || '';
+  S.updates = st.updates || null; S.updateCheck = typeof st.update_check === 'boolean' ? st.update_check : null; S.version = st.version || '';
   if (st.theme) applyTheme(st.theme);
   if (st.language && st.language !== languagePref()) setLanguage(st.language);
   if (st.settings) S.set = st.settings;
@@ -189,6 +191,7 @@ export async function showMain() {
   if (first) { S.note = null; S.sel = null; }
   if (first && S.set.start_note === 'last') { const id = latestNoteId(S.tree); if (id) { try { S.note = await A('get_note', { id }); S.sel = id; } catch (_) { /* start blank */ } } }
   draw(); startAutoSync();
+  if (first) afterUnlock();
 }
 /* Id of the most recently edited note anywhere in the tree (null when there are none). */
 export function latestNoteId(node) {

@@ -71,7 +71,7 @@ styles).
 
 ## Export
 
-Markdown export (the folder export on computers, the download in the web version) writes each
+Markdown export (the folder export on computers) writes each
 drawing as an SVG file, `Drawing 1.svg`, `Drawing 2.svg` …, in the note's `<note> files` folder,
 and puts an image link where the block was:
 

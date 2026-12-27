@@ -114,7 +114,7 @@ Shortcuts: `Ctrl`/`Cmd` + `B` sidebar, `E` preview, `L` lock. The full **[user g
 
 - **Report a vulnerability privately**: [Security → Report a vulnerability](https://github.com/ctrlaltmg/ctrlaltnotes/security/advisories/new). Please do not open public issues for security problems. Policy and response times: [`SECURITY.md`](SECURITY.md).
 - **How it is protected**: [security model](docs/technical/13-security-model.md), [cryptography](docs/technical/03-cryptography.md), [hardening checklist](docs/technical/19-hardening.md).
-- **Honest status**: built on audited RustCrypto libraries and tested on every change (formatting, lints, tests including RFC known-answer tests, dependency advisories and licenses, secret scanning), and penetration-tested by the author ([report](docs/technical/14-pentest-report.md)). It has **not** had an independent audit yet. Known limits: [`docs/technical/15-known-limits.md`](docs/technical/15-known-limits.md).
+- **Honest status**: built on the widely used RustCrypto libraries (the encryption library, `chacha20poly1305`, has had a [third-party audit](https://github.com/RustCrypto/AEADs/tree/master/chacha20poly1305#security-notes)) and tested on every change (formatting, lints, tests including RFC known-answer tests, dependency advisories and licenses, secret scanning), and penetration-tested by the author ([report](docs/technical/14-pentest-report.md)). It has **not** had an independent audit yet. Known limits: [`docs/technical/15-known-limits.md`](docs/technical/15-known-limits.md).
 
 ## Contributing
 

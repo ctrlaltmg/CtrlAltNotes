@@ -7,11 +7,11 @@ will grow when more people join.
 
 | Member | Role | Access |
 |---|---|---|
-| [@ctrlaltmg](https://github.com/ctrlaltmg) | Maintainer | Admin of this repository (code, settings, branch rules, security advisories, releases), the website, and the `ctrlaltnotes.com` domain |
+| [@ctrlaltmg](https://github.com/ctrlaltmg) | Maintainer | Admin of this repository (code, settings, branch rules, security advisories, releases, and the release signing secrets), the website, and the `ctrlaltnotes.com` domain |
 
 Nobody else has write access to the repository, its settings, its release tags or the domain.
-GitHub Actions jobs get a short-lived `GITHUB_TOKEN` with read-only rights by default; only the
-release job may write, and only to create a draft release and its attestations.
+GitHub Actions jobs get a short-lived `GITHUB_TOKEN` with read-only rights by default. The release
+job may also create a draft release and its attestations, and the scanning jobs may upload their results.
 
 ## Roles and responsibilities
 
@@ -49,8 +49,10 @@ changes and make releases:
 * Releases are built by GitHub Actions from a signed tag, not on a personal computer, so a new
   maintainer can release with their own signing key; the change of key is announced in the release
   notes and in [`SECURITY.md`](SECURITY.md).
-* The source, the full history, the build and the website source are all in Git; nothing needed to
-  continue lives only on one computer.
+* The source, the full history, the build and the website source are all in Git.
+* The release signing keys are not in Git, and GitHub never shows a stored secret again. A successor
+  needs the maintainer's offline backup of them, or starts with new keys. With a new Android key,
+  people have to reinstall the Android app (sync or back up the vault first).
 
 The goal is a second maintainer with admin rights (see the [roadmap](ROADMAP.md)).
 

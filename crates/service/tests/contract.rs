@@ -19,6 +19,7 @@ const UI_MODULES: &[&str] = &[
     include_str!("../../../ui/attachments.js"),
     include_str!("../../../ui/extras.js"),
     include_str!("../../../ui/main.js"),
+    include_str!("../../../ui/updates.js"),
 ];
 const IMPORT_JS: &str = include_str!("../../../ui/import.js");
 const API_DOC: &str = include_str!("../../../docs/technical/08-api-reference.md");

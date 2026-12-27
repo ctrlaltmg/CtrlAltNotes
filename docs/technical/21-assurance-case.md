@@ -51,7 +51,7 @@ knows the password.
 | Complete mediation | Every API call goes through the service, which checks the vault is unlocked and validates arguments |
 | Open design | All code, formats and tests are public; security does not depend on secrecy of the design |
 | Separation of privilege | Vault key wrapped separately by the password, the recovery key and each security key; note locks use a separate password |
-| Least privilege | The Tauri window gets no core permissions, only opening web and mail links; file dialogs are opened by the Rust side; CI tokens read-only by default |
+| Least privilege | The Tauri window gets no permissions at all; file dialogs, and the web and mail links it asks for, are opened by the Rust side; CI tokens read-only by default |
 | Least common mechanism | Each note is its own sealed file, so one damaged file affects one note |
 | Psychological acceptability | Long passphrases without composition rules (NIST SP 800-63B-4), fingerprint/security-key unlock, a recovery key shown once |
 | Defence in depth | Strict CSP and DOM-only rendering on top of input validation; per-note authentication on top of folder sync |

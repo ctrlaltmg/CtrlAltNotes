@@ -7,9 +7,9 @@ all-features = false
 [advisories]
 version = 2
 yanked = "deny"
-# Unmaintained-crate warnings are enforced for our direct dependencies. Transitive ones currently
-# come only from Tauri's Linux GTK/D-Bus stack (see docs/technical/12-testing.md) and are reported
-# by `cargo audit` without failing the build. Vulnerabilities always fail.
+# Unmaintained-crate warnings are enforced for our direct dependencies. Transitive ones (none at
+# present, see docs/technical/12-testing.md) are reported by `cargo audit` without failing the
+# build. Vulnerabilities always fail.
 unmaintained = "workspace"
 ignore = []
 

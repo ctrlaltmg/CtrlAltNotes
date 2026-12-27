@@ -82,10 +82,13 @@ dismissed in GitHub code scanning with a written reason, and reviewed again when
 
 ## Secrets and credentials
 
-* The project stores **no long-lived secrets** in GitHub: no repository or organisation secrets,
-  no deploy keys, no package-registry tokens. CI uses only the per-job `GITHUB_TOKEN`, read-only
-  by default, which GitHub creates for each run and revokes when it ends. Release attestations are
-  signed with a short-lived Sigstore certificate tied to the workflow (no stored key).
+* **Release signing secrets** (the keys and certificates that sign the apps) are stored only as
+  encrypted secrets of the GitHub environment `release`. Only a run for a `v*` tag can use them, and
+  only after the maintainer approves that run. Pull requests and ordinary CI runs cannot read them.
+* There are no other long-lived secrets in GitHub: no repository secrets, no deploy keys, no
+  package-registry tokens. Everything else uses the per-job `GITHUB_TOKEN`, read-only by default,
+  which GitHub creates for each run and revokes when it ends. Release attestations are signed with a
+  short-lived Sigstore certificate tied to the workflow (no stored key).
 * The maintainer's GitHub account uses two-factor authentication. Commit and tag signing keys live
   only on the maintainer's computer, protected by a passphrase, and are never copied to CI.
 * Secrets never go into the repository: gitleaks runs in the release gate, in a pre-commit hook and

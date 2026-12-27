@@ -12,6 +12,7 @@
 
 pub mod contract;
 mod harden;
+mod links;
 pub use harden::harden_process;
 
 use ctrlaltnotes_core::crypto::{b64d, b64d_max, b64e, KdfParams};
@@ -117,6 +118,11 @@ pub struct ServiceConfig {
     /// user chose instead of `vault_dir` (desktop). `None` = nothing persisted (web, tests).
     /// Settings of a chosen vault live next to this file in `vaults/<hash>.json`.
     pub app_state_path: Option<PathBuf>,
+    /// What this host can do about updates (docs/technical/25-updates.md): `Some("install")`
+    /// (download, check and install), `Some("notify")` (say so and link the download page: Linux
+    /// .deb and .rpm, which the system's package manager owns), `None` (no update check at all:
+    /// iPhone and iPad update through Apple, the test host never does).
+    pub updates: Option<&'static str>,
 }
 
 /// Interface languages the UI ships (`system` = follow the operating system, the default).
@@ -164,6 +170,7 @@ impl ServiceConfig {
             idle_lock: Duration::from_secs(300),
             kdf: None,
             app_state_path: None,
+            updates: None,
         }
     }
 
@@ -238,12 +245,14 @@ fn same_place(a: &Path, b: &Path) -> bool {
     c(a) == c(b)
 }
 
-fn load_app_state(path: &Path) -> (Theme, &'static str, Option<PathBuf>) {
+type AppState = (Theme, &'static str, Option<PathBuf>, Option<bool>);
+
+fn load_app_state(path: &Path) -> AppState {
     let Ok(raw) = read_capped(path, 16384) else {
-        return (Theme::Dark, "system", None);
+        return (Theme::Dark, "system", None, None);
     };
     let Ok(Value::Object(m)) = serde_json::from_slice::<Value>(&raw) else {
-        return (Theme::Dark, "system", None);
+        return (Theme::Dark, "system", None, None);
     };
     let language = m
         .get("language")
@@ -259,7 +268,8 @@ fn load_app_state(path: &Path) -> (Theme, &'static str, Option<PathBuf>) {
         .get("vault_dir")
         .and_then(|d| d.as_str())
         .map(PathBuf::from);
-    (theme, language, dir)
+    let update_check = m.get("update_check").and_then(Value::as_bool);
+    (theme, language, dir, update_check)
 }
 
 /// User preferences (not secret). Stored in the settings file next to the sync target.
@@ -326,6 +336,8 @@ struct Inner {
     settings_path: Option<PathBuf>,
     theme: Theme,
     language: &'static str,
+    /// Check for updates automatically: `None` = not asked yet (the UI asks once).
+    update_check: Option<bool>,
     settings: Settings,
     vault: Option<Vault>,
     /// Last user activity, on two clocks: `Instant` cannot be moved by changing the time, but
@@ -405,9 +417,9 @@ impl Inner {
 
 impl Service {
     pub fn new(cfg: ServiceConfig) -> Arc<Service> {
-        let (theme, language, picked) = match cfg.app_state_path.as_deref() {
+        let (theme, language, picked, update_check) = match cfg.app_state_path.as_deref() {
             Some(p) => load_app_state(p),
-            None => (Theme::Dark, "system", None),
+            None => (Theme::Dark, "system", None, None),
         };
         // The app-state file is not authenticated either: a stored folder must pass the same
         // checks as a freshly picked one, or the default vault is used.
@@ -427,6 +439,7 @@ impl Service {
                 settings_path,
                 theme,
                 language,
+                update_check,
                 settings,
                 vault: None,
                 last: Instant::now(),
@@ -732,6 +745,9 @@ impl Service {
         let mut m = Map::new();
         m.insert("theme".to_string(), vs(g.theme.name()));
         m.insert("language".to_string(), vs(g.language));
+        if let Some(b) = g.update_check {
+            m.insert("update_check".to_string(), Value::Bool(b));
+        }
         if g.vault_dir != self.cfg.vault_dir {
             let s = g
                 .vault_dir
@@ -906,6 +922,14 @@ impl Service {
             }
             "set_language" => {
                 g.language = language_ok(req_str(a, "language")?).ok_or_else(bad)?;
+                self.save_app_state(g)?;
+                Ok(ok())
+            }
+            "set_update_check" => {
+                if self.cfg.updates.is_none() {
+                    return Err(ApiError::NotFound);
+                }
+                g.update_check = Some(a.get("on").and_then(Value::as_bool).ok_or_else(bad)?);
                 self.save_app_state(g)?;
                 Ok(ok())
             }
@@ -1191,6 +1215,15 @@ impl Service {
                 let v = Self::vault_mut(g)?.backlinks(req_id(a, "id")?)?;
                 Ok(Value::Array(v.iter().map(entry_value).collect()))
             }
+            // the app shell opens the link this answers with (app/src/lib.rs); nothing opens here
+            "open_link" => {
+                Self::vault_mut(g)?;
+                let url = req_str(a, "url")?;
+                if !links::may_open(url) {
+                    return Err(ApiError::Bad("this link cannot be opened".to_string()));
+                }
+                Ok(obj(vec![("url", Value::String(url.to_string()))]))
+            }
             "resolve_link" => {
                 let title: String = req_str(a, "title")?.chars().take(200).collect();
                 let id = Self::vault_mut(g)?.resolve_link(&title)?;
@@ -1423,6 +1456,10 @@ impl Service {
             }
             // handwriting to text: only the iPhone / iPad app shell answers it, on the device
             // (app/src/phone.rs); nothing here reads or sends the picture
+            // the app shell answers these where it can update itself (desktop, Android)
+            "check_update" | "install_update" => {
+                Err(ApiError::Bad("updates are not available here".to_string()))
+            }
             "recognize_ink" => Err(ApiError::Bad(
                 "handwriting recognition is not available on this device".to_string(),
             )),
@@ -1464,6 +1501,15 @@ impl Service {
             ("sync_label", label),
             ("can_pick", Value::Bool(self.cfg.can_pick_paths)),
             ("mobile", Value::Bool(self.cfg.mobile)),
+            ("version", vs(env!("CARGO_PKG_VERSION"))),
+            ("updates", self.cfg.updates.map_or(Value::Null, vs)),
+            (
+                "update_check",
+                match (self.cfg.updates, g.update_check) {
+                    (Some(_), Some(b)) => Value::Bool(b),
+                    _ => Value::Null,
+                },
+            ),
             // handwriting to text on this device (the iPhone / iPad app shell sets it)
             ("ink_text", Value::Bool(false)),
             ("theme", vs(g.theme.name())),

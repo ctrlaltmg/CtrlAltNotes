@@ -30,7 +30,7 @@ See [Testing](12-testing.md#release-gate). CI runs the same checks.
 cargo test
 ```
 
-Builds and tests `core`, `service` and `server` (the desktop shell is excluded from `default-members` on purpose). The first run downloads crates. This executes the RFC known-answer tests, the NFKC test against the **real** crypto crates.
+Builds and tests the library crates and the test host (the desktop shell is excluded from `default-members` on purpose). The first run downloads crates. This executes the RFC known-answer tests, the NFKC test against the **real** crypto crates.
 
 Use `cargo test --release` to speed up Argon2.
 
@@ -145,7 +145,7 @@ python3 brand/make_installer_art.py  # DMG background, Windows installer images 
 
 * **Chosen**: only when the standard library or existing code can't reasonably do the job. A new
   dependency must be widely used, maintained, under a license on the `deny.toml` allow list, and
-  its pull request must say why it is needed. Cryptography comes only from the audited RustCrypto
+  its pull request must say why it is needed. Cryptography comes only from the RustCrypto
   crates. The UI has **no** third-party JavaScript.
 * **Obtained**: from crates.io only (`deny.toml`, `[sources]`), with exact versions and checksums in
   `Cargo.lock`; every build uses `--locked`. GitHub Actions are pinned to full commit hashes. The
@@ -157,7 +157,7 @@ python3 brand/make_installer_art.py  # DMG background, Windows installer images 
 
 ## Dependency pins
 
-`argon2 = 0.5.3`, `chacha20poly1305 = 0.10.1`, `hkdf = 0.12`, `sha2 = 0.10`, `getrandom = 0.2`, `base64 = 0.22`. Do not bump the first two to their 0.6 / 0.11 lines without porting `crates/core/src/crypto.rs`.
+The cryptography crates are `argon2` 0.6, `chacha20poly1305` 0.11, `hkdf` 0.13, `sha2` 0.11 and `getrandom` 0.4 (`crates/core/Cargo.toml`; exact versions in `Cargo.lock`). They move to a new major version only on purpose, when `crates/core/tests/kat.rs` and `old_vaults.rs` pass unchanged.
 
 ## Official releases and verifying a download
 

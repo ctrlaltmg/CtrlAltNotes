@@ -5,18 +5,18 @@ order: 3
 ---
 # Cryptography
 
-All primitives come from audited **RustCrypto** crates. Nothing is hand-rolled.
+All primitives come from the widely used **RustCrypto** crates. Nothing is hand-rolled. `chacha20poly1305`, which encrypts the notes, has had a [third-party security audit](https://github.com/RustCrypto/AEADs/tree/master/chacha20poly1305#security-notes) (NCC Group, no significant findings); the others, including `argon2`, do not report one.
 
 | Purpose | Algorithm | Crate | Standard |
 |---|---|---|---|
-| Password → key | **Argon2id** (default 64 MiB, t=3, p=4) | `argon2` 0.5 | RFC 9106 |
-| Authenticated encryption | **ChaCha20-Poly1305** | `chacha20poly1305` 0.10 | RFC 8439 |
-| Key derivation | **HKDF-SHA256** | `hkdf` 0.12, `sha2` | RFC 5869 |
-| Randomness | OS CSPRNG | `getrandom` 0.2 | |
+| Password → key | **Argon2id** (default 64 MiB, t=3, p=4) | `argon2` 0.6 | RFC 9106 |
+| Authenticated encryption | **ChaCha20-Poly1305** | `chacha20poly1305` 0.11 | RFC 8439 |
+| Key derivation | **HKDF-SHA256** | `hkdf` 0.13, `sha2` 0.11 | RFC 5869 |
+| Randomness | OS CSPRNG | `getrandom` 0.4 | |
 | Password normalisation | Unicode **NFKC** | `unicode-normalization` | NIST SP 800-63B |
 
-!!! warning "Pinned versions"
-    `argon2` 0.6 and `chacha20poly1305` 0.11 have different APIs. Do not bump these crates without porting `crates/core/src/crypto.rs`.
+!!! warning "Upgrading these crates"
+    A new major version is taken on purpose only: the known-answer tests (`crates/core/tests/kat.rs`) and the vaults made by every release (`old_vaults.rs`) must pass unchanged on it.
 
 ## Key hierarchy
 
