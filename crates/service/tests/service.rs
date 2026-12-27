@@ -186,22 +186,33 @@ fn idle_auto_lock_wipes_and_status_polling_does_not_extend_it() {
 fn auto_lock_setting_overrides_the_host_default_and_never_disables_it() {
     let d = tempdir().unwrap();
     let mut c = cfg(d.path());
-    c.idle_lock = Duration::from_millis(400);
+    // moved clocks, not real waiting: the idle time includes creating the vault, which on a busy
+    // machine took longer than a limit short enough to wait for
+    c.idle_lock = Duration::from_secs(30);
     let s = Service::new(c);
     call(&s, "create_vault", json!({"password": PW})).unwrap();
     call(&s, "set_settings", json!({"auto_lock": 0})).unwrap();
-    std::thread::sleep(Duration::from_millis(900));
+    s.pretend_slept(Duration::from_secs(45));
+    s.tick();
     assert_eq!(
         call(&s, "status", json!({})).unwrap()["unlocked"],
         Value::Bool(true),
         "'never' must keep the vault unlocked past the host default"
     );
     call(&s, "set_settings", json!({"auto_lock": 60})).unwrap();
-    std::thread::sleep(Duration::from_millis(900));
+    s.pretend_slept(Duration::from_secs(45));
+    s.tick();
     assert_eq!(
         call(&s, "status", json!({})).unwrap()["unlocked"],
         Value::Bool(true),
-        "a 60 s setting replaces the 400 ms host default"
+        "a 60 s setting replaces the 30 s host default"
+    );
+    s.pretend_slept(Duration::from_secs(20));
+    s.tick();
+    assert_eq!(
+        call(&s, "status", json!({})).unwrap()["unlocked"],
+        Value::Bool(false),
+        "and still locks after its 60 s"
     );
 }
 
@@ -209,11 +220,11 @@ fn auto_lock_setting_overrides_the_host_default_and_never_disables_it() {
 fn touch_keeps_the_session_alive() {
     let d = tempdir().unwrap();
     let mut c = cfg(d.path());
-    c.idle_lock = Duration::from_millis(700);
+    c.idle_lock = Duration::from_millis(2000);
     let s = Service::new(c);
     call(&s, "create_vault", json!({"password": PW})).unwrap();
     for _ in 0..6 {
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(400));
         call(&s, "touch", json!({})).unwrap();
     }
     assert_eq!(
