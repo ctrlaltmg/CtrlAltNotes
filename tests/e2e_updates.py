@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 """Browser end-to-end test of the update screens (docs/technical/25-updates.md): the one-time
-question after unlocking, the Settings section, the offer and "Update now". The app shell's
-update commands (check, install) are mocked in the page; everything else goes to the real test
-host. Where the app cannot update itself (iPhone, iPad) nothing is shown or asked.
+question after unlocking, the Settings section, the offer and "Update now"; and of links in a note,
+which the app shell opens. The app shell's update commands (check, install) are mocked in the page;
+everything else goes to the real test host. Where the app cannot update itself (iPhone, iPad) nothing is shown or asked.
 
 Run:  cargo build -p ctrlaltnotes-test-host && python3 tests/e2e_updates.py target/debug/ctrlaltnotes-test-host
 """
@@ -147,6 +147,28 @@ try:
         expect(page.get_by_text("the update's signature is not valid")).to_be_visible()
         check("a refused update says why")
         page.get_by_role("button", name="Close settings").click()
+        page.get_by_role("button", name="Lock", exact=True).click()
+
+        # ================================================================ links in a note
+        # the app opens them in the system's browser; the page itself never goes anywhere
+        open_vault(page, False)
+        expect(page.locator("#tree")).to_be_visible()
+        note = page.evaluate("""() => window.CAN.call('create_note', { title: 'Links',
+            body: '[site](https://example.com/a?b=c) [mail](mailto:a@example.com?bcc=x@example.com) [bad](file:///etc/passwd)' })""")["id"]
+        page.get_by_role("button", name="Lock", exact=True).click()   # unlocking lists the new note
+        open_vault(page, False)
+        page.locator("#tree").get_by_text("Links", exact=True).click()
+        doc = page.locator("#preview")
+        expect(doc.get_by_role("link", name="site")).to_be_visible()
+        before = page.url
+        doc.get_by_role("link", name="site").click()
+        doc.get_by_role("link", name="mail").click()
+        page.wait_for_timeout(300)
+        check("web and mail links go to the app shell, a mail link with its recipient only",
+              calls(page, "open_link") == [{"url": "https://example.com/a?b=c"}, {"url": "mailto:a@example.com"}])
+        check("other links are not links", doc.get_by_role("link", name="bad").count() == 0)
+        check("and no page opens in the app", page.url == before and len(ctx.pages) == 1)
+        page.evaluate("(id) => window.CAN.call('delete_item', { id })", note)
         page.get_by_role("button", name="Lock", exact=True).click()
 
         # unlocking again does not ask again

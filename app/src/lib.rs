@@ -92,6 +92,19 @@ fn host_path(app: &AppHandle, cmd: &str, args: &Value) -> Result<Option<PathBuf>
     }
 }
 
+/// Hand a link to the system's browser or mail app. Only called with a link the service has
+/// checked (`open_link`) or one written in this program.
+#[cfg(desktop)]
+fn open_link(_: &AppHandle, url: &str) -> Result<(), ApiError> {
+    // the library's own message holds the whole command line
+    open::that_detached(url).map_err(|_| ApiError::Bad("could not open the link".to_string()))
+}
+#[cfg(mobile)]
+fn open_link(app: &AppHandle, url: &str) -> Result<(), ApiError> {
+    use tauri_plugin_can_files::FilesExt;
+    app.can_files().open_link(url).map_err(ApiError::Bad)
+}
+
 /// The only entry point from the UI. Async so the blocking native dialogs never run on the
 /// main/UI thread.
 #[tauri::command]
@@ -130,6 +143,10 @@ async fn rpc(
         }
         let path = host_path(&app, &cmd, &args)?;
         let out = svc.dispatch(&cmd, &args, path.as_deref())?;
+        if cmd == "open_link" {
+            let url = out.get("url").and_then(Value::as_str).unwrap_or_default();
+            open_link(&app, url)?;
+        }
         #[cfg(desktop)]
         match cmd.as_str() {
             "set_theme" => window_theme(&app, args.get("theme")),
@@ -175,9 +192,9 @@ fn linux_webview_env() {
 }
 
 /// The window may only show the bundled UI. Any attempt to navigate it elsewhere (a link that
-/// slipped past the opener, a script, a redirect) is refused, so a remote page can never end up in
-/// the window that holds the IPC bridge. External links open in the system browser through the
-/// opener plugin instead.
+/// slipped past the page, a script, a redirect) is refused, so a remote page can never end up in
+/// the window that holds the IPC bridge. External links open in the system browser instead
+/// (`open_link`).
 fn navigation_allowed(url: &tauri::Url) -> bool {
     match url.scheme() {
         // macOS / Linux serve the UI from tauri://localhost
@@ -201,8 +218,7 @@ pub fn run() {
         .build();
     let app = tauri::Builder::default()
         .plugin(navigation_guard)
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_dialog::init());
     #[cfg(target_os = "android")]
     let app = app.plugin(tauri_plugin_biometric::init());
     #[cfg(mobile)]

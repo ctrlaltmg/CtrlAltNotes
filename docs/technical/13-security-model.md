@@ -29,7 +29,7 @@ Note titles, bodies, folder names and the folder structure, **at rest** and **in
 * Release gate (`scripts/check.sh`, also in CI): `rustfmt`, `clippy --all-targets -D warnings`, release tests, `cargo audit` (RustSec), JavaScript syntax check.
 * Private file permissions; atomic writes.
 * App window CSP: see [Desktop app](09-desktop-app.md); test host: see [Test host](07-test-host.md).
-* Desktop: no server, no open port, one IPC command, native dialogs in Rust, scoped permissions.
+* Desktop: no server, no open port, two IPC commands of the app's own (`rpc` and `events`) and no Tauri or plugin permission for the page, native dialogs in Rust. Links in notes are checked again in Rust before the system opens them: web and mail links only, and only while the vault is open. The Rust side cannot tell a real click from a scripted one, so keeping scripts out of the page (the CSP, no HTML from strings) is what stops a note from opening a link by itself.
 * Updates ([details](25-updates.md)): the only network request, off until the person agrees; a plain request to the project's website; an update is installed only if it is newer, on the project's own release page for that version, and signed by the update key for that exact file; the vault locks first.
 * Password policy (NIST SP 800-63B-4): [details](05-password-policy.md).
 * Selection-based export; destination chosen natively; exported plaintext is the user's responsibility. Locked notes are exported as a placeholder, never as text.

@@ -234,6 +234,18 @@ mod phone {
                 .map_err(|e| e.to_string())?;
             Ok(r.status == "started")
         }
+        /// Open a web or mail link in the system's browser or mail app.
+        pub fn open_link(&self, url: &str) -> Result<(), String> {
+            #[derive(Serialize)]
+            struct A<'a> {
+                url: &'a str,
+            }
+            let _: Done = self
+                .0
+                .run_mobile_plugin("openLink", A { url })
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        }
         /// Give back the lasting permission to the document.
         pub fn release(&self, uri: &str) -> Result<(), String> {
             let _: Done = self

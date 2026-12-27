@@ -55,7 +55,9 @@ Events carry no note content. A lock the page asked for sends no event. The app 
 
 ## Capabilities
 
-`capabilities/default.json` grants **no core permission** and only a **scoped** `opener:allow-open-url` (http, https, mailto only). No file-system, event or shell permissions: the page reaches the backend only through the app's own `rpc` and `events` commands.
+`capabilities/default.json` grants **no permission at all**, neither Tauri's own nor a plugin's: the page reaches the backend only through the app's own `rpc` and `events` commands.
+
+**Links in notes** open in the system's browser or mail app through `open_link`. The service checks the link again (`crates/service/src/links.rs`: web links with a host and mail links with one recipient and nothing else, never files, programs or other apps' links, and only while the vault is open), then the app shell opens it: the `open` crate on computers, the files plugin on phones. The window itself never leaves the bundled page (`navigation_allowed` in `app/src/lib.rs`).
 
 ## Building
 

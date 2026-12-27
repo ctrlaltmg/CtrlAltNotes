@@ -90,6 +90,7 @@ See [Note features](20-note-features.md). Every `id` / `note` argument must be a
 | `tag_notes` | `tag` | list of note entries (`#a` includes `#a/b`) |
 | `backlinks` | `id` | list of note entries that link to it |
 | `resolve_link` | `title` | `{id}` or `{id: null}` |
+| `open_link` | `url` (`https`, `http` with a host, or `mailto` with one recipient and nothing else; ASCII, ≤ 8192) | `{url}`; the service checks the link and the app shell opens it in the system's browser or mail app. Refused while locked. The test host opens nothing |
 | `graph` | none | `{nodes:[{id,title,links}], edges:[[from,to]]}` |
 | `import_files` | `files` (≤ 5000 × `{path,text}`), `folder?`, `into?` (folder id) | `{notes,folders,skipped,folder,refs}`; `refs` = `[{note, refs:[[link, path]]}]`, the files of the export each note links to (`*/name` = find by file name) |
 | `import_attachment` | `note`, `links` (≤ 500, as returned in `refs`), `name`, `data` (base64url, ≤ 4 MB) | `{id,name,mime,bytes}`; the file becomes an attachment (metadata removed) and those links point to it |

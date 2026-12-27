@@ -170,6 +170,16 @@ document.addEventListener('focusin', () => setTimeout(syncBack, 0));
 
 document.addEventListener('visibilitychange', () => { if (S.mobile) { if (document.hidden) cover(true); else cover(false); } });
 
+/* Links in a note: the app opens them in the system's browser or mail app, after checking them
+ * again. Without the app shell (the test host) the browser follows them itself. */
+window.addEventListener('click', (e) => {
+  if (!window.CAN.native || e.defaultPrevented || e.button !== 0) return;
+  const a = /** @type {HTMLAnchorElement | null} */ (/** @type {Element} */ (e.target).closest?.('a[target="_blank"]'));
+  if (!a) return;
+  e.preventDefault();
+  A('open_link', { url: a.href }).catch((err) => toast(err.message));
+});
+
 (async () => {
   try {
     await route();

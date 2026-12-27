@@ -54,6 +54,10 @@ struct AccountArgs: Decodable {
   let account: String
 }
 
+struct LinkArgs: Decodable {
+  let url: String
+}
+
 struct InkArgs: Decodable {
   let image: String
   let lang: String?
@@ -65,6 +69,23 @@ private let keychainService = "app.ctrlaltnotes.quick"
 class FilesPlugin: Plugin, UIDocumentPickerDelegate {
   private var pending: Invoke?
   private var createdTemp: URL?
+
+  // ---- links
+
+  /// A web or mail link in the person's browser or mail app. The Rust side has checked it; other
+  /// kinds (files, other apps' links) are refused here too.
+  @objc public func openLink(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(LinkArgs.self)
+    guard let url = URL(string: args.url), ["http", "https", "mailto"].contains(url.scheme) else {
+      invoke.reject("this link cannot be opened")
+      return
+    }
+    DispatchQueue.main.async {
+      UIApplication.shared.open(url, options: [:]) { opened in
+        if opened { invoke.resolve([:]) } else { invoke.reject("could not open the link") }
+      }
+    }
+  }
 
   // ---- sync file
 

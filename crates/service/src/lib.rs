@@ -12,6 +12,7 @@
 
 pub mod contract;
 mod harden;
+mod links;
 pub use harden::harden_process;
 
 use ctrlaltnotes_core::crypto::{b64d, b64d_max, b64e, KdfParams};
@@ -1213,6 +1214,15 @@ impl Service {
             "backlinks" => {
                 let v = Self::vault_mut(g)?.backlinks(req_id(a, "id")?)?;
                 Ok(Value::Array(v.iter().map(entry_value).collect()))
+            }
+            // the app shell opens the link this answers with (app/src/lib.rs); nothing opens here
+            "open_link" => {
+                Self::vault_mut(g)?;
+                let url = req_str(a, "url")?;
+                if !links::may_open(url) {
+                    return Err(ApiError::Bad("this link cannot be opened".to_string()));
+                }
+                Ok(obj(vec![("url", Value::String(url.to_string()))]))
             }
             "resolve_link" => {
                 let title: String = req_str(a, "title")?.chars().take(200).collect();

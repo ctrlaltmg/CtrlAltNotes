@@ -72,11 +72,32 @@ class PathArgs {
   lateinit var path: String
 }
 
+@InvokeArg
+class LinkArgs {
+  lateinit var url: String
+}
+
 @TauriPlugin
 class FilesPlugin(private val activity: Activity) : Plugin(activity) {
   // same cap as the sync engine (MAX_BUNDLE_BYTES)
   private val maxBytes = 1024L * 1024L * 1024L
   private val rw = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+
+  /** A web or mail link in the person's browser or mail app. The Rust side has checked it; other
+   * kinds (files, other apps' links) are refused here too. */
+  @Command
+  fun openLink(invoke: Invoke) {
+    try {
+      val uri = Uri.parse(invoke.parseArgs(LinkArgs::class.java).url)
+      if (uri.scheme !in setOf("http", "https", "mailto")) throw Exception("this link cannot be opened")
+      activity.startActivity(
+        Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      )
+      invoke.resolve(JSObject())
+    } catch (ex: Exception) {
+      invoke.reject(ex.message ?: "could not open the link")
+    }
+  }
 
   @Command
   fun pick(invoke: Invoke) {

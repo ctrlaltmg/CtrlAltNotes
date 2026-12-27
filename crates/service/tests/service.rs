@@ -79,6 +79,72 @@ fn everything_but_status_unlock_is_locked_when_locked() {
 }
 
 #[test]
+fn only_web_and_mail_links_are_opened_and_only_while_unlocked() {
+    let (_d, s) = setup();
+    call(&s, "create_vault", json!({"password": PW})).unwrap();
+    for url in [
+        "https://example.com/",
+        "http://example.com/a?b=c&d=%20#e",
+        "https://xn--bcher-kva.example/%C3%BC",
+        "mailto:someone@example.com",
+        "mailto:first.last+tag@example.com",
+        "mailto:j%C3%BCrgen@example.com",
+    ] {
+        let r = call(&s, "open_link", json!({ "url": url })).unwrap();
+        assert_eq!(r["url"], url, "the host opens exactly the checked link");
+    }
+    let long = format!("https://example.com/{}", "a".repeat(9000));
+    for url in [
+        "",
+        "example.com",
+        "file:///etc/passwd",
+        "FILE:///etc/passwd",
+        "javascript:alert(1)",
+        "data:text/html,x",
+        "tel:123",
+        "smb://server/share",
+        "ms-settings:privacy",
+        "/Applications/Calculator.app",
+        "C:\\Windows\\System32\\calc.exe",
+        "\\\\server\\share",
+        "-aCalculator",
+        "https:example.com",
+        "https://",
+        "https:///path",
+        "https://?q",
+        "mailto:",
+        "mailto:a@example.com?bcc=b@example.com",
+        "mailto:a@example.com&bcc=b@example.com",
+        "mailto:a@example.com,b@example.com",
+        "mailto:a@example.com;b@example.com",
+        "mailto:a@example.com%2Cb@example.com",
+        "mailto:a@example.com%0Abcc:b@example.com",
+        "mailto:a@example.com%26bcc=b@example.com",
+        "mailto:a%../../x",
+        "mailto:a%",
+        " https://example.com/",
+        "https://example.com/a b",
+        "https://example.com/\n--flag",
+        "https://example.com/\"&calc&\"",
+        "https://example.com/\u{202e}gpj",
+        long.as_str(),
+    ] {
+        assert!(
+            matches!(
+                call(&s, "open_link", json!({ "url": url })),
+                Err(ApiError::Bad(_))
+            ),
+            "{url:?} must be refused"
+        );
+    }
+    call(&s, "lock", json!({})).unwrap();
+    assert_eq!(
+        call(&s, "open_link", json!({"url": "https://example.com/"})).unwrap_err(),
+        ApiError::Locked
+    );
+}
+
+#[test]
 fn note_lifecycle_through_the_api() {
     let (_d, s) = setup();
     call(&s, "create_vault", json!({"password": PW})).unwrap();

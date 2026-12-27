@@ -110,10 +110,7 @@ mod desktop {
         allowed(svc, &json!({}))?;
         if super::mode() == Some("notify") {
             // .deb / .rpm: the package manager installs it; show where to get it
-            use tauri_plugin_opener::OpenerExt;
-            app.opener()
-                .open_url("https://ctrlaltnotes.com/#download", None::<&str>)
-                .map_err(|e| bad(e.to_string()))?;
+            crate::open_link(app, "https://ctrlaltnotes.com/#download")?;
             return Ok(json!({ "status": "opened" }));
         }
         let u = app
