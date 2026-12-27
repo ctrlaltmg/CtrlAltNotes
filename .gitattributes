@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
+# Test fixtures are signed, encrypted or compared byte for byte. Git for Windows would otherwise turn
+# their line endings into CRLF at checkout, and a changed file no longer matches its signature.
+**/tests/fixtures/** -text
