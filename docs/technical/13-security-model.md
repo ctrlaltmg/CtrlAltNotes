@@ -26,7 +26,7 @@ Note titles, bodies, folder names and the folder structure, **at rest** and **in
 * Idle auto-lock (5 min), lock on close and quit; keys in `Zeroizing`; the DOM is cleared on lock.
 * `#![forbid(unsafe_code)]` in all crates, including the desktop shell and the test host.
 * Vault folder switching: the path comes only from a native dialog; refused while unlocked; only empty folders or existing vaults; never the current sync target; symlinks refused; the stored choice is re-validated at start; the unlock throttle is kept across switches.
-* Release gate (`scripts/check.sh`, also in CI): `rustfmt`, `clippy --all-targets -D warnings`, release tests, `cargo audit` (RustSec), JavaScript syntax check.
+* Release gate (`scripts/check.sh`, also in CI): `rustfmt`, `clippy --all-targets -D warnings`, release tests, the desktop app starts, `cargo audit` (RustSec), JavaScript syntax check.
 * Private file permissions; atomic writes.
 * App window CSP: see [Desktop app](09-desktop-app.md); test host: see [Test host](07-test-host.md).
 * Desktop: no server, no open port, two IPC commands of the app's own (`rpc` and `events`) and no Tauri or plugin permission for the page, native dialogs in Rust. Links in notes are checked again in Rust before the system opens them: web and mail links only, and only while the vault is open. The Rust side cannot tell a real click from a scripted one, so keeping scripts out of the page (the CSP, no HTML from strings) is what stops a note from opening a link by itself.

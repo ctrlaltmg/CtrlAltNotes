@@ -18,6 +18,10 @@ use base64::Engine;
 use minisign_verify::{PublicKey, Signature};
 use serde_json::Value;
 use std::fmt;
+use std::future::{poll_fn, Future};
+use std::pin::pin;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::task::Poll;
 
 /// The update feed. Published with the website, so an update reaches people only when the
 /// maintainer publishes the site for that release.
@@ -27,9 +31,16 @@ pub const FEED_URL: &str = "https://ctrlaltnotes.com/update.json";
 pub const DOWNLOADS: &str = "https://github.com/ctrlaltmg/ctrlaltnotes/releases/download/";
 
 /// The project's update key (public half; base64 of the minisign public key file, as
-/// `cargo tauri signer generate` writes it). Empty until the key exists: then nothing is ever
-/// offered or installed.
-pub const PUBLIC_KEY: &str = "";
+/// `cargo tauri signer generate` writes it). Key id 803151CFCE3F0347. An app only accepts updates
+/// signed by the key it was built with, so replacing it cuts installed apps off from updates.
+/// A build where this is empty never offers or installs anything.
+pub const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgwMzE1MUNGQ0UzRjAzNDcKUldSSEF6L096MUV4Z0plZkU0NGVvYWNad1BRSW1LTE9RUXB1RnJtZno2M1FJcmo3WHFiSEdsRnIK";
+
+/// The page of one release, for installs that a package manager updates (`.deb`, `.rpm`).
+const RELEASE_PAGE: &str = "https://github.com/ctrlaltmg/ctrlaltnotes/releases/tag/";
+
+/// No update file is near this size (the largest, the AppImage, is about 80 MB).
+pub const MAX_FILE_BYTES: u64 = 300 * 1024 * 1024;
 
 /// The feed is a few hundred bytes; anything far bigger is refused unread.
 pub const MAX_FEED_BYTES: usize = 64 * 1024;
@@ -38,7 +49,6 @@ pub const MAX_FEED_BYTES: usize = 64 * 1024;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Offer {
     pub version: String,
-    pub notes: String,
     pub url: String,
     pub signature: String,
 }
@@ -68,7 +78,11 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// The version is shown to the person and comes from the unsigned feed, so it must be short.
 fn version(s: &str) -> Option<semver::Version> {
+    if s.len() > 32 {
+        return None;
+    }
     let v = semver::Version::parse(s).ok()?;
     v.build.is_empty().then_some(v)
 }
@@ -110,20 +124,30 @@ pub fn offer(feed: &[u8], platform: &str, current: &str) -> Result<Option<Offer>
     };
     let (url, signature) = (field("url")?, field("signature")?);
     check_url(url, ver)?;
-    let notes: String = v
-        .get("notes")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .chars()
-        .filter(|c| !c.is_control() || *c == '\n')
-        .take(2000)
-        .collect();
     Ok(Some(Offer {
         version: ver.to_string(),
-        notes,
         url: url.to_string(),
         signature: signature.to_string(),
     }))
+}
+
+/// The project's own page for the release of `v`, or `None` if that is not a version.
+pub fn release_page(v: &str) -> Option<String> {
+    version(v).map(|v| format!("{RELEASE_PAGE}v{v}"))
+}
+
+/// Run a download, giving up (`None`) as soon as `received` is over `max` bytes. The download
+/// adds to `received` as it goes.
+pub async fn capped<F: Future>(download: F, received: &AtomicU64, max: u64) -> Option<F::Output> {
+    let mut download = pin!(download);
+    poll_fn(|cx| {
+        let step = download.as_mut().poll(cx);
+        if received.load(Ordering::Relaxed) > max {
+            return Poll::Ready(None);
+        }
+        step.map(Some)
+    })
+    .await
 }
 
 /// The file's name, if `url` is a file on the project's release page for `version` exactly.

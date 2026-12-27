@@ -107,6 +107,7 @@ mutants_all() {
 macos() {
   [ "$(uname)" = Darwin ] || { echo "the Mac build needs a Mac" >&2; return 1; }
   (cd app && cargo tauri build --bundles app,dmg)
+  python3 scripts/launch-check.py target/release/bundle/macos/CtrlAltNotes.app/Contents/MacOS/ctrlaltnotes-desktop
   mkdir -p .local/artifacts/macos
   find target/release/bundle -maxdepth 2 \( -name '*.dmg' -o -name '*.app' \) -exec cp -R {} .local/artifacts/macos/ \;
   echo "Mac app and disk image (unsigned) in .local/artifacts/macos"

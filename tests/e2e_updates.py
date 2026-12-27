@@ -30,7 +30,7 @@ def check(name, cond=True):
 # update commands answer from window.__upd. Calls are recorded in window.__calls.
 SHELL = """
   ((mode) => { const tok = location.hash.slice(1); window.__calls = [];
-    window.__upd = { check: null, offer: { available: true, version: '0.1.0-alpha.99', notes: 'Faster sync.' }, install: { status: 'started' } };
+    window.__upd = { check: null, offer: { available: true, version: '0.1.0-alpha.99', notes: 'Get it at example.com' }, install: { status: 'started' } };
     class Channel { constructor() { this.onmessage = null; } }
     window.__TAURI__ = { core: { Channel, invoke: async (c, a) => {
       if (c === 'events') return null;
@@ -119,7 +119,7 @@ try:
         offer = page.get_by_role("dialog", name="CtrlAltNotes 0.1.0-alpha.99 is available")
         expect(offer).to_be_visible()
         check("turning it on saves it and checks at once", calls(page, "set_update_check")[-1] == {"on": True} and calls(page, "check_update")[-1] == {"auto": True})
-        check("the offer shows the release notes as text", "Faster sync." in offer.inner_text() and offer.locator("script").count() == 0)
+        check("the offer never shows text from the feed, which is not signed", "example.com" not in offer.inner_text())
         check("and says the update is checked, the vault locks and the app restarts", "checked before it is installed" in offer.inner_text() and "restarts" in offer.inner_text())
         offer.get_by_role("button", name="Later").click()
         expect(offer).to_have_count(0)

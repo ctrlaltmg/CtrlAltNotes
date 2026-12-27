@@ -52,6 +52,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --exclude ctrlaltnotes-desktop --exclude tauri-plugin-can-files --release --locked
       - run: cargo build -p ctrlaltnotes-desktop --locked
+      - name: The app starts
+        shell: bash
+        run: '"$(command -v python3 || command -v python)" scripts/launch-check.py target/debug/ctrlaltnotes-desktop'
 
   audit:
     runs-on: ubuntu-22.04

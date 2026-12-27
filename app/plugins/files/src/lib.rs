@@ -216,23 +216,29 @@ mod phone {
                 .map_err(|e| e.to_string())?;
             Ok(())
         }
-        /// Android: hand the (already checked) update at `path` to the system installer. `true`
-        /// when the installer started; `false` when the person must first allow this app to
-        /// install updates (Android has opened that setting).
-        pub fn install_apk(&self, path: &str) -> Result<bool, String> {
+        /// Android: may this app install updates? If not, Android's setting for it opens.
+        pub fn may_install(&self) -> Result<bool, String> {
+            #[derive(Deserialize)]
+            struct M {
+                allowed: bool,
+            }
+            let r: M = self
+                .0
+                .run_mobile_plugin("mayInstall", ())
+                .map_err(|e| e.to_string())?;
+            Ok(r.allowed)
+        }
+        /// Android: hand the (already checked) update at `path` to the system installer.
+        pub fn install_apk(&self, path: &str) -> Result<(), String> {
             #[derive(Serialize)]
             struct A<'a> {
                 path: &'a str,
             }
-            #[derive(Deserialize)]
-            struct S {
-                status: String,
-            }
-            let r: S = self
+            let _: Done = self
                 .0
                 .run_mobile_plugin("installApk", A { path })
                 .map_err(|e| e.to_string())?;
-            Ok(r.status == "started")
+            Ok(())
         }
         /// Open a web or mail link in the system's browser or mail app.
         pub fn open_link(&self, url: &str) -> Result<(), String> {

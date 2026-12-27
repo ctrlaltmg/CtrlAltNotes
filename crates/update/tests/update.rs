@@ -2,9 +2,16 @@
 // SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 //! The fixtures are signed with a throwaway key made only for these tests (its secret half was
 //! deleted); it is not the project's update key.
+use base64::Engine;
 use ctrlaltnotes_update::{
-    check_url, is_newer, offer, verify, verify_offer, Error, Offer, DOWNLOADS, PUBLIC_KEY,
+    capped, check_url, is_newer, offer, release_page, verify, verify_offer, Error, Offer,
+    DOWNLOADS, PUBLIC_KEY,
 };
+
+use std::future::{poll_fn, Future};
+use std::pin::pin;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::task::{Context, Poll, Waker};
 
 const KEY: &str = include_str!("fixtures/test-key.pub");
 const SIG8: &str = include_str!("fixtures/alpha8.sig");
@@ -36,6 +43,11 @@ fn versions_compare_as_releases_do() {
     assert!(!is_newer("0.1.0-alpha.6", "0.1.0-alpha.7"));
     assert!(!is_newer("garbage", "0.1.0-alpha.7"));
     assert!(!is_newer("0.1.0-alpha.8+build", "0.1.0-alpha.7"));
+    // the version is shown to the person: no room for a message in it
+    assert!(!is_newer(
+        "9.9.9-get-the-new-version.at.example.com",
+        "0.1.0-alpha.7"
+    ));
 }
 
 #[test]
@@ -46,7 +58,6 @@ fn a_newer_version_is_offered_with_its_file() {
         .unwrap();
     assert_eq!(o.version, "0.1.0-alpha.8");
     assert_eq!(o.url, u);
-    assert_eq!(o.notes, "Fixes.", "control characters are dropped");
     verify_offer(KEY, &o, DATA).unwrap();
 }
 
@@ -118,13 +129,48 @@ fn a_changed_file_or_a_foreign_signature_is_refused() {
 }
 
 #[test]
+fn package_installs_are_sent_to_the_project_s_own_release_page() {
+    assert_eq!(
+        release_page("0.1.0-alpha.8").as_deref(),
+        Some("https://github.com/ctrlaltmg/ctrlaltnotes/releases/tag/v0.1.0-alpha.8")
+    );
+    for bad in [
+        "",
+        "../../../someone/else",
+        "0.1.0/../x",
+        "0.1.0?x",
+        "v0.1.0",
+    ] {
+        assert_eq!(release_page(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn a_download_that_never_ends_is_given_up() {
+    let mut cx = Context::from_waker(Waker::noop());
+    let received = AtomicU64::new(0);
+    // a server that keeps sending: every poll brings 10 more bytes and never finishes
+    let endless = poll_fn(|_| -> Poll<()> {
+        received.fetch_add(10, Ordering::Relaxed);
+        Poll::Pending
+    });
+    let mut run = pin!(capped(endless, &received, 25));
+    assert_eq!(run.as_mut().poll(&mut cx), Poll::Pending);
+    assert_eq!(run.as_mut().poll(&mut cx), Poll::Pending);
+    assert_eq!(run.as_mut().poll(&mut cx), Poll::Ready(None));
+
+    let small = AtomicU64::new(25);
+    let mut done = pin!(capped(std::future::ready("file"), &small, 25));
+    assert_eq!(done.as_mut().poll(&mut cx), Poll::Ready(Some("file")));
+}
+
+#[test]
 fn an_old_signed_file_cannot_be_passed_off_as_new() {
     // same bytes, genuinely signed, but the signature names the alpha.6 file
     let u = url("0.1.0-alpha.8");
     assert_eq!(verify(KEY, SIG6, DATA, &u), Err(Error::BadSignature));
     let o = Offer {
         version: "0.1.0-alpha.8".into(),
-        notes: String::new(),
         url: u,
         signature: SIG6.into(),
     };
@@ -135,10 +181,22 @@ fn an_old_signed_file_cannot_be_passed_off_as_new() {
 fn without_the_update_key_nothing_is_installed() {
     let u = url("0.1.0-alpha.8");
     assert_eq!(verify("", SIG8, DATA, &u), Err(Error::NotSetUp));
-    if PUBLIC_KEY.is_empty() {
-        assert_eq!(verify(PUBLIC_KEY, SIG8, DATA, &u), Err(Error::NotSetUp));
-    } else {
-        // the project's key did not sign the test fixtures
-        assert_eq!(verify(PUBLIC_KEY, SIG8, DATA, &u), Err(Error::BadSignature));
-    }
+    assert_eq!(
+        verify("not a key", SIG8, DATA, &u),
+        Err(Error::BadSignature)
+    );
+}
+
+#[test]
+fn this_build_carries_the_project_key_and_not_the_test_key() {
+    assert_ne!(PUBLIC_KEY, KEY.trim());
+    let text = base64::engine::general_purpose::STANDARD
+        .decode(PUBLIC_KEY)
+        .unwrap();
+    assert!(String::from_utf8(text)
+        .unwrap()
+        .starts_with("untrusted comment: minisign public key: 803151CFCE3F0347\n"));
+    // a key that could not be read would answer NotSetUp; the test key's signature is refused
+    let u = url("0.1.0-alpha.8");
+    assert_eq!(verify(PUBLIC_KEY, SIG8, DATA, &u), Err(Error::BadSignature));
 }
