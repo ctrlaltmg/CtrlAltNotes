@@ -5,7 +5,7 @@ English text is its own key: code stays readable, and a string with no translati
 English.
 
 Shipped: English, Portuguese (European), Spanish, French and German, in `ui/lang/<code>.js`.
-By default the app uses the operating system's language (the browser's in the web version), and
+By default the app uses the operating system's language, and
 English when it has no translation for it. Settings → Appearance → Language picks another; the
 choice is stored app-wide, next to the theme.
 

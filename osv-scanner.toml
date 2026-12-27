@@ -15,21 +15,6 @@ ignoreUntil = 2027-05-31
 reason = "proc-macro-error is unmaintained (no vulnerability). Build-time only, via glib-macros in Tauri's Linux GTK3 stack."
 
 [[IgnoredVulns]]
-id = "RUSTSEC-2026-0371"
-ignoreUntil = 2027-05-31
-reason = "zbus_names is unmaintained (no vulnerability). Linux-only D-Bus support inside Tauri; no fixed version."
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2026-0370"
-ignoreUntil = 2027-05-31
-reason = "zvariant is unmaintained (no vulnerability). Linux-only D-Bus support inside Tauri; no fixed version."
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2026-0372"
-ignoreUntil = 2027-05-31
-reason = "zvariant_derive is unmaintained (no vulnerability). Build-time macro for zvariant, Linux-only via Tauri."
-
-[[IgnoredVulns]]
 id = "RUSTSEC-2026-0543"
 ignoreUntil = 2027-05-31
 reason = "chrono is unmaintained (no vulnerability). Listed in Cargo.lock as an optional dependency of serde_with (used by tauri-utils) but not compiled into any CtrlAltNotes binary: cargo tree finds no path to it."

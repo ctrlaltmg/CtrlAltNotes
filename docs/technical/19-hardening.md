@@ -16,7 +16,7 @@ This page lists every hardening measure, where it lives and how it is checked. "
 | **Frozen JavaScript prototypes** (`freezePrototype`) against prototype pollution | `app/tauri.conf.json` | Runtime |
 | **Navigation guard**: the window can only show the bundled UI. Any navigation elsewhere is refused, so a remote page can never end up next to the IPC bridge | `app/src/main.rs` (`navigation_allowed`) | Code review |
 | File paths only from native dialogs opened in Rust, never from the page | `app/src/main.rs`, `crates/service` | Service tests |
-| One IPC entry point; every command validated in the service | `crates/service` | 31 service tests |
+| One IPC entry point; every command validated in the service | `crates/service` | Service and contract tests |
 | Keys wiped on lock, idle, window close and quit (`zeroize`); decrypted DOM cleared | `crates/core`, `ui/core.js` | Tests and review |
 | **No core dumps** (macOS, Linux): a crash cannot write decrypted notes to disk. The test host on Linux is also non-dumpable, so other programs of the same user cannot attach a debugger | `crates/service/src/harden.rs`, called first in both `main` functions | Unit test |
 | No dev tools in release builds | Tauri default (no `devtools` feature) | Build config |
@@ -59,7 +59,7 @@ Loopback only, a random launch token, Host and Origin checks, request size and t
 | **No cookies, no analytics, no trackers**; search runs in the browser | `check_site.py`, privacy policy |
 | CSP in every page and as a header: `default-src 'self'`, no inline code, `object-src 'none'`, `frame-ancestors 'none'`, **Trusted Types required** (no HTML-string sinks in any script) | `check_site.py`; tested in Chromium |
 | HSTS (2 years, subdomains; preload after a stable period), `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, a restrictive `Permissions-Policy`, COOP, CORP, COEP, `Origin-Agent-Cluster` | `site/_headers` (Cloudflare Pages); MDN Observatory |
-| DNSSEC, SPF `-all`, DMARC `p=reject`, null MX, domain verified on GitHub against takeover | Cloudflare DNS; internet.nl |
+| DNSSEC, SPF `-all`, DMARC `p=reject`, no mail server (no MX record), domain verified on GitHub against takeover | Cloudflare DNS; internet.nl |
 | `security.txt` pointing to private reporting | `/.well-known/security.txt` |
 
 ### Search engines and AI agents
@@ -79,7 +79,7 @@ Loopback only, a random launch token, Host and Origin checks, request size and t
 2. **Fuzzing**: done for the vault header, object files, the seal/open round trip, padding, bundle files, password and base64 input, the security-key file and the ZIP export writer (`crates/core/fuzz`, CI workflow `fuzz`). Still to add: the Markdown renderer (covered for now by the 500 random documents in `tests/md_robustness.py`).
 3. **Release integrity**:
    * build in CI only;
-   * code signing (Apple Developer ID and notarization, Windows Authenticode);
+   * code signing: done for macOS (Developer ID and notarization) and Android; still to do for Windows (Authenticode);
    * `SHA256SUMS`, build provenance (`actions/attest-build-provenance`), an SBOM (`cargo cyclonedx`), and binaries built with `cargo auditable`.
 4. **Trusted Types in the desktop window**: the UI already has no HTML sinks. Enable `require-trusted-types-for 'script'` once it has been tested on WebView2 (Windows) and WebKitGTK (Linux).
 5. **Tauri isolation pattern**: deliberately not used. It defends against compromised frontend dependencies, and the UI has none, while the CSP, ACL and single command already restrict IPC. Revisit if a frontend dependency is ever added.

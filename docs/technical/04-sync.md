@@ -16,7 +16,7 @@ The cloud holds ciphertext only. Any client that mirrors a folder works: Proton 
 
 ## Automatic by default
 
-`Settings.auto_sync` is **true** by default and only acts once a target exists. The UI schedules `sync_now {auto:true}` every `sync_interval` seconds (15 to 3600, default 60) while the vault is unlocked and the editor is idle. There is no Sync button; the switch lives in **Settings → Sync**.
+`Settings.auto_sync` is **true** by default and only acts once a target exists. The UI schedules `sync_now {auto:true}` every `sync_interval` seconds (15 to 3600, default 60) while the vault is unlocked and the editor is idle. It also syncs once at unlock, when a phone app goes to the background, and when **Lock** is pressed (given at most 5 seconds, then the vault locks whatever happens), so a change made just before locking reaches the other devices at once. There is no Sync button; the switch lives in **Settings → Sync**.
 
 Background calls (`status`, `sync_now` with `auto:true`) do **not** reset the idle timer, so an unattended unlocked vault still auto-locks.
 

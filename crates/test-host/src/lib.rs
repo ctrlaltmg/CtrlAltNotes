@@ -47,7 +47,7 @@ pub fn set_request_deadline_ms(ms: u64) {
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
 img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-const STATIC_FILES: [(&str, &[u8], &str); 31] = [
+const STATIC_FILES: [(&str, &[u8], &str); 32] = [
     (
         "/",
         include_bytes!("../../../ui/index.html"),
@@ -141,6 +141,11 @@ const STATIC_FILES: [(&str, &[u8], &str); 31] = [
     (
         "/settings.js",
         include_bytes!("../../../ui/settings.js"),
+        "text/javascript; charset=utf-8",
+    ),
+    (
+        "/updates.js",
+        include_bytes!("../../../ui/updates.js"),
         "text/javascript; charset=utf-8",
     ),
     (

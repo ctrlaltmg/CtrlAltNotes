@@ -64,7 +64,16 @@ export function startAutoSync() {
   S.syncTimer = setInterval(() => { if (S.view === 'main' && !S.dirty && Date.now() - S.lastEdit > 3000) doSync(true); }, Math.max(15, S.set.sync_interval) * 1000);
   doSync(true);
 }
-export async function lockNow() { await flush(); try { await api('lock'); } catch (_) { /* already locked */ } showUnlock(); }
+/** Lock pushes the last changes first, so another device sees them at once (phones also sync
+ * when sent to the background). The sync is given at most 5 s: locking never waits on a slow cloud. */
+export async function lockNow() {
+  await flush();
+  if (S.sync && S.set.auto_sync) {
+    for (let i = 0; S.syncing && i < 50; i++) await new Promise((r) => setTimeout(r, 100));
+    await Promise.race([doSync(true), new Promise((r) => setTimeout(r, 5000))]);
+  }
+  try { await api('lock'); } catch (_) { /* already locked */ } showUnlock();
+}
 
 document.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || S.view !== 'main') return;
@@ -160,6 +169,16 @@ new MutationObserver(() => setTimeout(syncBack, 0)).observe(document.body, { chi
 document.addEventListener('focusin', () => setTimeout(syncBack, 0));
 
 document.addEventListener('visibilitychange', () => { if (S.mobile) { if (document.hidden) cover(true); else cover(false); } });
+
+/* Links in a note: the app opens them in the system's browser or mail app, after checking them
+ * again. Without the app shell (the test host) the browser follows them itself. */
+window.addEventListener('click', (e) => {
+  if (!window.CAN.native || e.defaultPrevented || e.button !== 0) return;
+  const a = /** @type {HTMLAnchorElement | null} */ (/** @type {Element} */ (e.target).closest?.('a[target="_blank"]'));
+  if (!a) return;
+  e.preventDefault();
+  A('open_link', { url: a.href }).catch((err) => toast(err.message));
+});
 
 (async () => {
   try {

@@ -10,6 +10,7 @@ import { closeMenus, dialog } from './menus.js';
 import { newPasswordFields } from './passwords.js';
 import { refreshStatus, showMain, showRecovery } from './screens.js';
 import { draw } from './sidebar.js';
+import { updatesRows } from './updates.js';
 
 /* ---------- settings popup ---------- */
 /* One place that changes a preference: saves it, then repaints what depends on it. */
@@ -122,6 +123,8 @@ export function openSettings() {
           sel.addEventListener('change', async () => { try { await setPref('start_note', sel.value); } catch (e) { toast(e.message); sel.value = S.set.start_note; } });
           return sel;
         })()));
+    /* Updates (only where the app can update itself) */
+    body.append(...updatesRows());
     /* Data */
     body.append(h('h3', {}, tr('Data')), h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Import notes')), h('small', {}, tr('From Evernote, Notion, Obsidian, Apple Notes, Google Keep, OneNote, Joplin, Bear, Standard Notes, Simplenote, Day One and more: a .zip, an .enex or a folder. Everything is encrypted as it is imported.'))), h('button', { onclick: () => { close(); importNotes(); } }, tr('Import…'))),
       h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Export to Markdown files')), h('small', {}, S.canPick ? tr('Choose which folders and notes to export. Exported files are NOT encrypted.') : tr('Choose which folders and notes to export. Your browser saves them to its Downloads folder. They are NOT encrypted.'))), h('button', { onclick: () => { close(); exportMd(); } }, tr('Export…'))));

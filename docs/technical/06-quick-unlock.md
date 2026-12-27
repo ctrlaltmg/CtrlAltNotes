@@ -29,9 +29,8 @@ The wrap's AAD binds `vault_id`, `cred_id`, `salt`, `rp_id` and `label`. Metadat
 | Host | Status |
 |---|---|
 | Test host in Chromium (tests only) | Works; tested with Chromium's virtual authenticator |
-| Windows app (WebView2) | Expected to work; not run |
+| Windows app (WebView2) | Expected to work; not confirmed on a real PC yet |
 | macOS app (WKWebView) | May be blocked: WebAuthn in apps needs signing and entitlements |
-
 | Android app | Fingerprint or face through the Android Keystore (below) |
 | iPhone / iPad app | Face ID or Touch ID through the iOS Keychain (below) |
 

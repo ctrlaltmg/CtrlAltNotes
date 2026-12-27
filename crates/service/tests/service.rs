@@ -79,6 +79,72 @@ fn everything_but_status_unlock_is_locked_when_locked() {
 }
 
 #[test]
+fn only_web_and_mail_links_are_opened_and_only_while_unlocked() {
+    let (_d, s) = setup();
+    call(&s, "create_vault", json!({"password": PW})).unwrap();
+    for url in [
+        "https://example.com/",
+        "http://example.com/a?b=c&d=%20#e",
+        "https://xn--bcher-kva.example/%C3%BC",
+        "mailto:someone@example.com",
+        "mailto:first.last+tag@example.com",
+        "mailto:j%C3%BCrgen@example.com",
+    ] {
+        let r = call(&s, "open_link", json!({ "url": url })).unwrap();
+        assert_eq!(r["url"], url, "the host opens exactly the checked link");
+    }
+    let long = format!("https://example.com/{}", "a".repeat(9000));
+    for url in [
+        "",
+        "example.com",
+        "file:///etc/passwd",
+        "FILE:///etc/passwd",
+        "javascript:alert(1)",
+        "data:text/html,x",
+        "tel:123",
+        "smb://server/share",
+        "ms-settings:privacy",
+        "/Applications/Calculator.app",
+        "C:\\Windows\\System32\\calc.exe",
+        "\\\\server\\share",
+        "-aCalculator",
+        "https:example.com",
+        "https://",
+        "https:///path",
+        "https://?q",
+        "mailto:",
+        "mailto:a@example.com?bcc=b@example.com",
+        "mailto:a@example.com&bcc=b@example.com",
+        "mailto:a@example.com,b@example.com",
+        "mailto:a@example.com;b@example.com",
+        "mailto:a@example.com%2Cb@example.com",
+        "mailto:a@example.com%0Abcc:b@example.com",
+        "mailto:a@example.com%26bcc=b@example.com",
+        "mailto:a%../../x",
+        "mailto:a%",
+        " https://example.com/",
+        "https://example.com/a b",
+        "https://example.com/\n--flag",
+        "https://example.com/\"&calc&\"",
+        "https://example.com/\u{202e}gpj",
+        long.as_str(),
+    ] {
+        assert!(
+            matches!(
+                call(&s, "open_link", json!({ "url": url })),
+                Err(ApiError::Bad(_))
+            ),
+            "{url:?} must be refused"
+        );
+    }
+    call(&s, "lock", json!({})).unwrap();
+    assert_eq!(
+        call(&s, "open_link", json!({"url": "https://example.com/"})).unwrap_err(),
+        ApiError::Locked
+    );
+}
+
+#[test]
 fn note_lifecycle_through_the_api() {
     let (_d, s) = setup();
     call(&s, "create_vault", json!({"password": PW})).unwrap();
@@ -186,22 +252,33 @@ fn idle_auto_lock_wipes_and_status_polling_does_not_extend_it() {
 fn auto_lock_setting_overrides_the_host_default_and_never_disables_it() {
     let d = tempdir().unwrap();
     let mut c = cfg(d.path());
-    c.idle_lock = Duration::from_millis(400);
+    // moved clocks, not real waiting: the idle time includes creating the vault, which on a busy
+    // machine took longer than a limit short enough to wait for
+    c.idle_lock = Duration::from_secs(30);
     let s = Service::new(c);
     call(&s, "create_vault", json!({"password": PW})).unwrap();
     call(&s, "set_settings", json!({"auto_lock": 0})).unwrap();
-    std::thread::sleep(Duration::from_millis(900));
+    s.pretend_slept(Duration::from_secs(45));
+    s.tick();
     assert_eq!(
         call(&s, "status", json!({})).unwrap()["unlocked"],
         Value::Bool(true),
         "'never' must keep the vault unlocked past the host default"
     );
     call(&s, "set_settings", json!({"auto_lock": 60})).unwrap();
-    std::thread::sleep(Duration::from_millis(900));
+    s.pretend_slept(Duration::from_secs(45));
+    s.tick();
     assert_eq!(
         call(&s, "status", json!({})).unwrap()["unlocked"],
         Value::Bool(true),
-        "a 60 s setting replaces the 400 ms host default"
+        "a 60 s setting replaces the 30 s host default"
+    );
+    s.pretend_slept(Duration::from_secs(20));
+    s.tick();
+    assert_eq!(
+        call(&s, "status", json!({})).unwrap()["unlocked"],
+        Value::Bool(false),
+        "and still locks after its 60 s"
     );
 }
 
@@ -209,11 +286,11 @@ fn auto_lock_setting_overrides_the_host_default_and_never_disables_it() {
 fn touch_keeps_the_session_alive() {
     let d = tempdir().unwrap();
     let mut c = cfg(d.path());
-    c.idle_lock = Duration::from_millis(700);
+    c.idle_lock = Duration::from_millis(2000);
     let s = Service::new(c);
     call(&s, "create_vault", json!({"password": PW})).unwrap();
     for _ in 0..6 {
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(400));
         call(&s, "touch", json!({})).unwrap();
     }
     assert_eq!(
@@ -1515,5 +1592,55 @@ fn handwriting_recognition_is_refused_where_the_device_cannot_do_it() {
             .unwrap_err()
             .wire(),
         "recognize_ink: image must be string"
+    );
+}
+
+#[test]
+fn the_update_question_is_asked_once_and_remembered_app_wide() {
+    let d = tempdir().unwrap();
+    let mk = |updates: Option<&'static str>| {
+        let mut c = cfg(d.path());
+        c.app_state_path = Some(d.path().join("app.json"));
+        c.updates = updates;
+        Service::new(c)
+    };
+    // iPhone, iPad and the test host: no update check, nothing to ask
+    let s = mk(None);
+    let st = call(&s, "status", json!({})).unwrap();
+    assert_eq!(st["updates"], Value::Null);
+    assert_eq!(st["update_check"], Value::Null);
+    assert_eq!(
+        call(&s, "set_update_check", json!({"on": true})).unwrap_err(),
+        ApiError::NotFound
+    );
+    assert!(call(&s, "check_update", json!({})).is_err());
+    assert!(call(&s, "install_update", json!({})).is_err());
+    drop(s);
+
+    // a computer: not asked yet, then the answer is kept, also while locked and after a restart
+    let s = mk(Some("install"));
+    let st = call(&s, "status", json!({})).unwrap();
+    assert_eq!(st["updates"], "install");
+    assert_eq!(st["update_check"], Value::Null, "not asked yet");
+    assert!(call(&s, "set_update_check", json!({"on": "yes"})).is_err());
+    assert!(call(&s, "set_update_check", json!({})).is_err());
+    call(&s, "set_update_check", json!({"on": false})).unwrap();
+    assert_eq!(
+        call(&s, "status", json!({})).unwrap()["update_check"],
+        false
+    );
+    drop(s);
+    let s = mk(Some("install"));
+    assert_eq!(
+        call(&s, "status", json!({})).unwrap()["update_check"],
+        false
+    );
+    call(&s, "set_update_check", json!({"on": true})).unwrap();
+    drop(s);
+    let s = mk(Some("notify"));
+    let st = call(&s, "status", json!({})).unwrap();
+    assert_eq!(
+        (st["updates"].clone(), st["update_check"].clone()),
+        (json!("notify"), json!(true))
     );
 }

@@ -1,0 +1,17 @@
+[package]
+name = "ctrlaltnotes-update"
+version = "0.1.0-alpha.7"
+edition = "2021"
+rust-version = "1.100"
+description = "Reads the update feed and checks a downloaded update's signature before it is installed"
+license = "AGPL-3.0-only"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = "1"
+semver = "1"
+minisign-verify = "0.3"
+base64 = "0.23"
