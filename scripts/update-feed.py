@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 """Write update.json (docs/technical/25-updates.md) for a release, from the files in its dist
-folder and their update signatures (<file>.sig, made by `cargo tauri signer sign`).
+folder and their update signatures (<file>.sig, made by scripts/sign-updates.sh).
 
     scripts/update-feed.py dist v0.1.0-alpha.8 ctrlaltmg/ctrlaltnotes > dist/update.json
 

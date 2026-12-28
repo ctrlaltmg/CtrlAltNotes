@@ -135,6 +135,17 @@ jobs:
       - run: tools/ui-check/node_modules/.bin/tsc -p tools/ui-check/tsconfig.json
       - run: python3 scripts/ui-strings.py --check
 
+  update-signing:
+    runs-on: ubuntu-24.04    # the system release.yml signs on; 22.04 has no minisign package
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends minisign
+      - run: tests/release_files.sh
+      - run: tests/sign_updates.sh
+
   browser:
     # The browser suites against the release build of the test host (never released): the UI end to end, every
     # import format, every Markdown/chart/flowchart/math feature, and the renderer under attack.
