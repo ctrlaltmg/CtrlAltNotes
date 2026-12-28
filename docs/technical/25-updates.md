@@ -90,10 +90,9 @@ notes could carry someone else's text.
 
 ## Keys
 
-* The update key pair is made once by the maintainer. The secret half and its password are
-  secrets of the GitHub environment `release`, used only by the release workflow's build jobs to
-  sign the finished files (after code signing and notarization, so the signature covers the
-  exact bytes people download). The public half is `PUBLIC_KEY` in `crates/update/src/lib.rs`
+* The update key pair is made once by the maintainer. The secret half signs the
+  finished files (after code signing and notarization, so the signature covers the exact bytes
+  people download) and is never in the repository or in an app. The public half is `PUBLIC_KEY` in `crates/update/src/lib.rs`
   (key id `803151CFCE3F0347`).
 * `tauri.conf.json` has an empty `plugins.updater` section because Tauri's updater refuses to start
   without one; the key and the address are set in Rust. `scripts/launch-check.py` starts the built

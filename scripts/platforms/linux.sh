@@ -46,6 +46,13 @@ git ls-files -co --exclude-standard -z | COPYFILE_DISABLE=1 tar --no-mac-metadat
     fi
     find /target/release/bundle -path "*/tools" -prune -o -type f \( -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" \) -exec cp {} /out/ \;
     ls -l /out'
+# release.yml signs updates on ubuntu-24.04 (22.04 has no minisign package): the same system here,
+# pinned like the build image and given the same files
+echo "== update signing, with a throwaway key"
+git ls-files -co --exclude-standard -z | COPYFILE_DISABLE=1 tar --no-mac-metadata --no-xattrs --null -T - -cf - | docker run --rm -i docker.io/library/ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 bash -c '
+  set -euo pipefail
+  { apt-get update && apt-get install -y --no-install-recommends minisign python3; } < /dev/null > /tmp/apt.log 2>&1 || { cat /tmp/apt.log; exit 1; }
+  mkdir /src && tar -xf - -C /src && cd /src && tests/release_files.sh && tests/sign_updates.sh'
 # the build image must have no known high or critical vulnerability that has a fix
 echo "== vulnerability scan of the build image"
 if command -v trivy >/dev/null; then
