@@ -324,40 +324,42 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
     receiver = r
   }
 
-  /** Hand a downloaded (and already checked) update to Android's installer. Answers
-   * `permission` when the person first has to allow this app to install updates. */
+  /** May this app install updates? If not, opens the setting where the person allows it. */
+  @Command
+  fun mayInstall(invoke: Invoke) {
+    val allowed = Build.VERSION.SDK_INT < 26 || activity.packageManager.canRequestPackageInstalls()
+    if (!allowed) {
+      activity.startActivity(
+        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName))
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      )
+    }
+    invoke.resolve(JSObject().put("allowed", allowed))
+  }
+
+  /** Hand a downloaded (and already checked) update to Android's installer. */
   @Command
   fun installApk(invoke: Invoke) {
     val args = invoke.parseArgs(PathArgs::class.java)
     background(invoke, "could not install the update") {
       val f = privateFile(args.path)
       if (!f.isFile) throw Exception("no update to install")
-      val ret = JSObject()
-      if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
-        activity.startActivity(
-          Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-        ret.put("status", "permission")
-      } else {
-        listen()
-        val installer = activity.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-        params.setAppPackageName(activity.packageName)
-        val id = installer.createSession(params)
-        installer.openSession(id).use { s ->
-          s.openWrite("update.apk", 0, f.length()).use { out ->
-            f.inputStream().use { it.copyTo(out, 64 * 1024) }
-            s.fsync(out)
-          }
-          val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-          val pending = PendingIntent.getBroadcast(activity, id, Intent(installStatus).setPackage(activity.packageName), flags)
-          s.commit(pending.intentSender)
+      listen()
+      val installer = activity.packageManager.packageInstaller
+      val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+      params.setAppPackageName(activity.packageName)
+      val id = installer.createSession(params)
+      installer.openSession(id).use { s ->
+        s.openWrite("update.apk", 0, f.length()).use { out ->
+          f.inputStream().use { it.copyTo(out, 64 * 1024) }
+          s.fsync(out)
         }
-        ret.put("status", "started")
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+        val pending = PendingIntent.getBroadcast(activity, id, Intent(installStatus).setPackage(activity.packageName), flags)
+        s.commit(pending.intentSender)
       }
       f.delete()
-      ret
+      JSObject()
     }
   }
 

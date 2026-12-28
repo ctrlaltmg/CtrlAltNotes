@@ -11,7 +11,7 @@ now, the App Store later), which already installs new versions automatically.
 | Platform | What happens when a new version exists |
 |---|---|
 | macOS, Windows, Linux AppImage | The app offers it; **Update now** downloads it, checks it, locks the vault, installs it and restarts |
-| Linux `.deb`, `.rpm` | The app says so and opens the download page; the system's package manager installs it |
+| Linux `.deb`, `.rpm` | The app says so and opens that release's page on GitHub; the system's package manager installs it |
 | Android | The app offers it; **Update now** downloads it, checks it and hands it to Android's installer, which asks to confirm. The first time, Android asks to allow CtrlAltNotes to install updates |
 | iPhone, iPad | Nothing in the app: Apple updates it |
 
@@ -27,8 +27,9 @@ changes the answer at any time. **Check now** works either way.
 * Automatic checks happen after unlocking and then once a day while the app is open.
 * The download comes from the project's GitHub releases.
 * The window's content security policy is unchanged: the page itself cannot reach the network.
-  The app shell (Rust on computers, the Android plugin on phones) does the requests, and only to
-  those two addresses, over HTTPS. HTTPS uses the system's own TLS and certificate store (macOS,
+  The app shell (Rust on computers, the Android plugin on phones) does the requests, starting only
+  from those two addresses. GitHub redirects a download to its file servers; every step must be
+  HTTPS. HTTPS uses the system's own TLS and certificate store (macOS,
   Windows, OpenSSL on Linux, Android), so it gets the system's security updates.
 
 ## The feed
@@ -71,15 +72,20 @@ installing, the app requires all of these, and installs nothing if any fails:
    or whose version is lower than the installed one.
 
 On computers Tauri's updater checks the signature while downloading, and the app repeats the full
-check (including step 4) before installing. The vault locks before the installer runs.
+check (including step 4) before installing. The vault locks before the installer runs. Both
+commands are refused while the vault is locked, and a download over 300 MB is given up. On Android
+the feed is limited to 64 KB; on computers Tauri reads it, for at most 30 seconds.
+
+Nothing written in the feed is shown except the version number: the feed is not signed, so its
+notes could carry someone else's text.
 
 ## What an attacker can and cannot do
 
 | Attacker | Can | Cannot |
 |---|---|---|
 | On the network | See that a check happened; block it (no update is offered) | Read anything (HTTPS); change the file (signature) |
-| Controls the website or the feed | Withhold updates; offer an update that does not exist (the download fails its checks) | Make the app install anything not signed by the update key, or an older signed version |
-| Controls the GitHub release page | Replace files (they fail the signature check) | Sign a file |
+| Controls the website or the feed | Withhold updates; offer an update that does not exist (the download fails its checks, and for `.deb` and `.rpm` the GitHub page does not exist) | Make the app install anything not signed by the update key, or an older signed version |
+| Controls the GitHub release page | Replace files (they fail the signature check). A `.deb` or `.rpm` is installed by hand, so there only the [checks people make themselves](11-building.md#official-releases-and-verifying-a-download) would show it | Sign a file |
 | Holds the update key | Sign a malicious update | Get it past Android's own signing-key check; the key lives only in the protected `release` environment and is used only by the release workflow |
 
 ## Keys
@@ -87,6 +93,10 @@ check (including step 4) before installing. The vault locks before the installer
 * The update key pair is made once by the maintainer. The secret half and its password are
   secrets of the GitHub environment `release`, used only by the release workflow's build jobs to
   sign the finished files (after code signing and notarization, so the signature covers the
-  exact bytes people download). The public half is `PUBLIC_KEY` in `crates/update/src/lib.rs`.
+  exact bytes people download). The public half is `PUBLIC_KEY` in `crates/update/src/lib.rs`
+  (key id `803151CFCE3F0347`).
+* `tauri.conf.json` has an empty `plugins.updater` section because Tauri's updater refuses to start
+  without one; the key and the address are set in Rust. `scripts/launch-check.py` starts the built
+  app to make sure it opens.
 * A build without the public key offers no updates at all (the Settings section is hidden).
 * The test fixtures are signed with a throwaway key made only for the tests.

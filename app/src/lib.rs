@@ -227,7 +227,8 @@ pub fn run() {
         .manage(phone::SyncLock::default());
     #[cfg(any(desktop, target_os = "android"))]
     let app = app.manage(update::Pending::default());
-    // the updater (computers) only in builds that carry the update key
+    // the updater (computers) only in builds that carry the update key. It refuses to start without
+    // a `plugins.updater` section in tauri.conf.json; the empty key there is replaced here
     #[cfg(desktop)]
     let app = match update::mode() {
         Some(_) => app.plugin(

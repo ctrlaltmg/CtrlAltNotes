@@ -32,6 +32,7 @@ git ls-files -co --exclude-standard -z | COPYFILE_DISABLE=1 tar --no-mac-metadat
     scripts/test.sh browser
     echo "== deb, rpm and AppImage"
     (cd app && cargo tauri build --bundles deb,rpm)
+    python3 scripts/launch-check.py /target/release/ctrlaltnotes-desktop
     # Tauri caches linuxdeploy and its AppImage plugin (kept on the build volume). Under x86_64
     # emulation on Apple silicon an AppImage cannot be started (the "AI\2" marker in its ELF header
     # makes binfmt refuse it), so where the first attempt fails, the cached tools lose that marker

@@ -34,6 +34,7 @@ Write-Host "`n== NSIS installer (x64)"
 Push-Location app
 Invoke-Checked { cargo tauri build --bundles nsis } 'installer build'
 Pop-Location
+Invoke-Checked { & $env:PYTHON scripts\launch-check.py "$env:CARGO_TARGET_DIR\release\ctrlaltnotes-desktop.exe" } 'launch check'
 if (Test-Path C:\can\out) { Remove-Item -Recurse -Force C:\can\out }
 New-Item -ItemType Directory C:\can\out | Out-Null
 Get-ChildItem "$env:CARGO_TARGET_DIR\release\bundle\nsis\CtrlAltNotes*-setup.exe" | Copy-Item -Destination C:\can\out\

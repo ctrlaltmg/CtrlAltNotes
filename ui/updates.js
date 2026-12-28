@@ -49,7 +49,7 @@ async function offer(r) {
     : S.mobile ? tr('The update is checked before it is installed. Android then asks you to confirm, and your vault locks.')
       : tr('The update is checked before it is installed. Your vault locks and the app restarts.');
   const yes = await dialog(tr('CtrlAltNotes {version} is available', { version: r.version }), [], install ? tr('Update now') : tr('Open download page'),
-    h('div', {}, h('p', {}, text), r.notes ? h('p', { class: 'upnotes' }, r.notes) : null), [[tr('Later'), null]]);
+    h('p', {}, text), [[tr('Later'), null]]);
   if (!yes) return;
   if (install) toast(tr('Downloading the update…'));
   try {

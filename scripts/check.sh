@@ -20,6 +20,11 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 step "tests (release: real Argon2 cost)"
 cargo test --workspace --exclude ctrlaltnotes-desktop --exclude tauri-plugin-can-files --release --locked
 
+step "the desktop app starts"
+cargo build -q -p ctrlaltnotes-desktop --locked
+py3=$(command -v python3 || command -v python)
+"$py3" scripts/launch-check.py "${CARGO_TARGET_DIR:-target}/debug/ctrlaltnotes-desktop"
+
 step "dependency advisories (RustSec)"
 if command -v cargo-audit >/dev/null 2>&1; then
   cargo audit
