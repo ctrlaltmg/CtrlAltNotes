@@ -447,10 +447,39 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # In a job of its own, without secrets: making the list compiles other people's code, which must
+  # not run beside the finished files.
+  sbom:
+    name: component list (SBOM)
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: SBOM (CycloneDX)
+        run: |
+          set -euo pipefail
+          rustup toolchain install
+          cargo install cargo-cyclonedx --version "0.5.10" --locked
+          cargo cyclonedx --format json
+          mkdir sbom
+          find app crates -name '*.cdx.json' -exec sh -euc 'for f; do cp "$f" "sbom/sbom-${f##*/}"; done' _ {} +
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-sbom
+          path: sbom/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Compiles nothing: it only checks, lists and publishes what the other jobs made.
   publish:
-    needs: [build, android, sign-updates]
+    needs: [build, android, sign-updates, sbom]
     # the Android build is optional (no key yet = no APK), and so are updates; the desktop builds are not
-    if: ${{ !cancelled() && github.event_name == 'push' && needs.build.result == 'success' && (needs.android.result == 'success' || needs.android.result == 'skipped') && (needs.sign-updates.result == 'success' || (needs.sign-updates.result == 'skipped' && vars.UPDATES != 'true')) }}
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.build.result == 'success' && needs.sbom.result == 'success' && (needs.android.result == 'success' || needs.android.result == 'skipped') && (needs.sign-updates.result == 'success' || (needs.sign-updates.result == 'skipped' && vars.UPDATES != 'true')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -463,19 +492,10 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: dist-{macos-universal,windows-x64,linux-x64,android,update-signatures}
+          pattern: dist-{macos-universal,windows-x64,linux-x64,android,update-signatures,sbom}
           path: downloads      # a folder for each artifact
       - name: Only the expected files of each platform
         run: scripts/release-files.sh downloads dist "$GITHUB_REF_NAME"
-      - name: SBOM (CycloneDX)
-        run: |
-          set -euo pipefail
-          rustup toolchain install
-          cargo install cargo-cyclonedx --version "0.5.10" --locked
-          cargo cyclonedx --format json
-          for f in $(find . -name '*.cdx.json' -not -path './target/*' -not -path './dist/*' -not -path './downloads/*'); do
-            cp "$f" "dist/sbom-$(basename "$f")"
-          done
       - name: License
         run: cp LICENSE dist/LICENSE.txt     # the AGPL text travels with every release
       - name: Update feed (update.json, published with the website)
