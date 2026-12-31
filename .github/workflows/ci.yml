@@ -127,13 +127,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      - run: for f in ui/*.js ui/lang/*.js; do node --check "$f"; done
-      - run: ./scripts/ui-safety.sh
-      # Type-check the UI (plain JavaScript with JSDoc): catches a name used but never imported,
-      # a misspelt property, a wrong argument type. Installs only the pinned TypeScript, no scripts.
-      - run: npm ci --prefix tools/ui-check --ignore-scripts --no-audit --no-fund
-      - run: tools/ui-check/node_modules/.bin/tsc -p tools/ui-check/tsconfig.json
-      - run: python3 scripts/ui-strings.py --check
+      - run: ./scripts/ui-check.sh
 
   update-signing:
     runs-on: ubuntu-24.04    # the system release.yml signs on; 22.04 has no minisign package
@@ -144,6 +138,7 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends minisign
       - run: tests/release_files.sh
+      - run: tests/submit.sh
       - run: tests/sign_updates.sh
 
   browser:

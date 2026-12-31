@@ -17,6 +17,7 @@ cd "$(dirname "$0")/.."
 TIERS=(fast gate browser macos ios android linux windows)
 now="$(worktree_id)"
 status_of() { # tier -> pass|fail|stale|missing
+  if passed "$1" "$now"; then echo pass; return; fi
   local f="$STATUS_DIR/$1.json"
   [ -f "$f" ] || { echo missing; return; }
   py3 - "$f" "$now" <<'PY'

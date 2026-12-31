@@ -6,7 +6,7 @@
 #
 #   scripts/test.sh fast     ~35 s: format, lint, every Rust test (debug), UI safety, types, strings.
 #                            The pre-commit hook runs this.
-#   scripts/test.sh browser  the six browser suites, in parallel, against a release test host.
+#   scripts/test.sh browser  the browser suites, in parallel, against a release test host.
 #   scripts/test.sh gate     the release gate (scripts/check.sh: release tests, audit, deny, secrets).
 #   scripts/test.sh full     gate, then browser. Required before a push (scripts/guard.sh checks it).
 #   scripts/test.sh ios      iPhone/iPad simulator app            (Mac)
@@ -36,14 +36,8 @@ fast() {
   cargo clippy --workspace --all-targets --locked -q -- -D warnings
   step "unit and integration tests (debug build, optimised dependencies)"
   cargo test --workspace --exclude ctrlaltnotes-desktop --exclude tauri-plugin-can-files --locked -q
-  step "UI safety, syntax, types, strings"
-  ./scripts/ui-safety.sh
-  for f in ui/*.js ui/lang/*.js; do node --check "$f"; done
-  if [ ! -x tools/ui-check/node_modules/.bin/tsc ]; then
-    npm ci --prefix tools/ui-check --ignore-scripts --no-audit --no-fund >/dev/null
-  fi
-  tools/ui-check/node_modules/.bin/tsc -p tools/ui-check/tsconfig.json
-  py3 scripts/ui-strings.py --check
+  step "interface: safety, syntax, types, strings"
+  ./scripts/ui-check.sh
   echo "fast checks passed"
 }
 
@@ -77,6 +71,8 @@ browser() {
 ios() {
   [ "$(uname)" = Darwin ] || { echo "the iPhone build needs a Mac" >&2; return 1; }
   [ -d app/gen/apple ] || ./scripts/mobile-project.sh ios
+  # the phone-only Rust code is seen by no other lint
+  cargo clippy --locked -q -p ctrlaltnotes-desktop --target aarch64-apple-ios-sim -- -D warnings
   (cd app && cargo tauri ios build --debug --target aarch64-sim)
   echo "iOS simulator app: app/gen/apple/build/arm64-sim/CtrlAltNotes.app"
 }
@@ -94,7 +90,7 @@ android() {
 mutants() {
   command -v cargo-mutants >/dev/null || { echo "cargo-mutants missing: cargo install cargo-mutants --locked" >&2; return 1; }
   local diff; diff="$(mktemp)"
-  git fetch -q https://github.com/ctrlaltmg/ctrlaltnotes.git main 2>/dev/null || true
+  git fetch -q https://github.com/ctrlaltmg/CtrlAltNotes.git main 2>/dev/null || true
   git diff "$(git merge-base HEAD FETCH_HEAD 2>/dev/null || echo HEAD)" -- crates/core/src > "$diff"
   if [ ! -s "$diff" ]; then echo "no changes to crates/core/src since main: nothing to mutate"; return 0; fi
   cargo mutants -p ctrlaltnotes-core --in-diff "$diff" --output .local/mutants --jobs 2
@@ -125,7 +121,8 @@ case "$tier" in
   full)    run_recorded gate ./scripts/check.sh && run_recorded browser browser ;;
   ios)     run_recorded ios ios ;;
   android) run_recorded android android ;;
-  mobile)  run_recorded ios ios && run_recorded android android ;;
+  # not "ios && android": bash then ignores errors inside the first, and a failed build would pass
+  mobile)  run_recorded ios ios; rc=$?; if [ "$rc" = 0 ]; then run_recorded android android; else (exit "$rc"); fi ;;
   macos)   run_recorded macos macos ;;
   mutants) run_recorded mutants mutants ;;
   mutants-all) run_recorded mutants-all mutants_all ;;
