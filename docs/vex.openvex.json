@@ -3,9 +3,9 @@
   "@id": "https://github.com/ctrlaltmg/ctrlaltnotes/blob/main/docs/vex.openvex.json",
   "author": "CtrlAltNotes maintainers",
   "role": "Project maintainer",
-  "timestamp": "2026-11-30T00:00:00Z",
-  "version": 1,
-  "tooling": "Written by hand; the same decisions are recorded in osv-scanner.toml",
+  "timestamp": "2026-12-28T00:00:00Z",
+  "version": 2,
+  "tooling": "Written by hand",
   "statements": [
     {
       "vulnerability": {
@@ -21,7 +21,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "Variant::array_iter_str() is not called by CtrlAltNotes or by any of its dependencies (checked 2026-11-23). glib is used only on Linux, through Tauri's GTK3 stack; the fix (glib 0.20) needs Tauri to move to GTK4. Reviewed again by 2027-05-31."
+      "impact_statement": "Variant::array_iter_str() was not called by CtrlAltNotes or by any of its dependencies. Concerns 0.1.0-alpha.1 to alpha.3 on Linux only; from 0.1.0-alpha.4 the fixed glib 0.22 is used."
     }
   ]
 }

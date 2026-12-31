@@ -67,21 +67,8 @@ missing=$(git ls-files '*.rs' '*.js' '*.py' '*.sh' '*.css' '*.html' | while read
 done)
 if [ -n "$missing" ]; then printf 'missing SPDX lines:\n%s\n' "$missing"; exit 1; fi
 
-step "UI never builds HTML from strings or runs strings as code"
-./scripts/ui-safety.sh
-
-step "UI JavaScript syntax"
-for f in ui/*.js ui/lang/*.js; do node --check "$f"; done
-
-step "UI types and imports (TypeScript checker over the plain JavaScript; nothing is built)"
-# Only TypeScript itself (no dependencies), installed from the lockfile with its hash, no install scripts.
-if [ ! -x tools/ui-check/node_modules/.bin/tsc ]; then
-  npm ci --prefix tools/ui-check --ignore-scripts --no-audit --no-fund >/dev/null
-fi
-tools/ui-check/node_modules/.bin/tsc -p tools/ui-check/tsconfig.json
-
-step "Interface text: every string goes through tr() and is in the translation template"
-python3 scripts/ui-strings.py --check
+step "interface: no HTML from strings, syntax, types, every text translatable"
+./scripts/ui-check.sh
 
 step "Windows installer texts come from the Tauri CLI the release uses"
 cli=$(sed -n 's/.*cargo install tauri-cli --version "\([0-9][^"]*\)" --locked.*/\1/p' .github/workflows/release.yml | head -1)

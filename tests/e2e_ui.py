@@ -436,6 +436,7 @@ try:
         page.locator("#set-auto_lock").select_option("300"); page.wait_for_timeout(400)
         page.get_by_role("button", name="Close settings").click()
         page.get_by_role("button", name="Lock", exact=True).click()     # the next part needs the vault locked
+        expect(page.get_by_role("button", name="Unlock", exact=True)).to_be_visible()     # locked, not only asked to
 
         # ---------------------------------------------------------------- desktop-only UI (export picker) with a mocked native shell
         ctx2 = b.new_context()

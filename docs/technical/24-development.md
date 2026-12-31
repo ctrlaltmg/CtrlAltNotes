@@ -48,6 +48,7 @@ the push guard and the alpha gate read.
 | `scripts/test.sh windows` | the Windows VM: fast checks, browser suites, NSIS installer | first run long, then incremental | before an alpha |
 | `scripts/test.sh mutants` | mutation testing of the `crates/core` lines changed since `main`: every deliberate bug must make a test fail | minutes | after changing crypto, vault, sync or import code |
 | `scripts/test.sh mutants-all` | mutation testing of all of `crates/core` | hours | weekly |
+| `scripts/submit.sh` | commit, push and open the pull request; `--merge` waits for the checks, merges and tidies up | | maintainer, after `full` |
 | `scripts/alpha.sh` | every tier above that has not yet passed for this content, then the device checklist | | **required before every v\* tag** |
 
 ## Every platform on one Mac
@@ -97,7 +98,17 @@ A Windows PC or a Linux machine on the network works the same way (`CAN_WIN=<ssh
 - **Pre-push hook** (`scripts/guard.sh pre-push`): every pushed commit must have passed the gate and
   the browser suites with exactly its content; a `v*` tag must also have passed `scripts/alpha.sh`.
   The hook reads the recorded results, so a push right after `scripts/test.sh full` is instant.
+  Every content that passed is remembered, so several changes can wait side by side.
 - CI runs the same commands and only confirms.
+
+## From a change to `main`
+
+```bash
+git switch -c my-change
+scripts/test.sh full             # records the pass for exactly this content
+scripts/submit.sh .local/text.md # first line: the title; after an empty line: the description
+scripts/submit.sh --merge        # once it is reviewed: waits for the checks, merges, removes the branch
+```
 
 ## Small changes
 
@@ -149,7 +160,7 @@ For changes to phone or tablet behaviour, after `scripts/test.sh mobile`:
 - *Vulnerabilities, any day:* every `scripts/check.sh` (so every push) fails on a known advisory in any
   lockfile: RustSec for `Cargo.lock` (`cargo audit`, `cargo deny`), OSV for the Python, npm and fuzz
   lockfiles (`osv-scanner`), Trivy for the Linux build image. The fix is the patched version, even
-  mid-release; if none exists yet, the advisory is ignored only in `deny.toml` or `audit.toml`, with
+  mid-release; if none exists yet, the advisory is ignored only in `deny.toml` or `osv-scanner.toml`, with
   the reason and a review date, and only when the vulnerable code is unreachable.
 - *Held back on purpose, written down where they are held:* crypto crates move together and only
   when `crates/core/tests/kat.rs` and `old_vaults.rs` pass unchanged; `pyee` follows Playwright.

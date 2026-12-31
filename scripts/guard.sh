@@ -18,15 +18,6 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/status.sh
 
-passed_for() { # tier tree
-  local f="$STATUS_DIR/$1.json"
-  [ -f "$f" ] && py3 - "$f" "$2" <<'PY'
-import json, sys
-s = json.load(open(sys.argv[1]))
-sys.exit(0 if s["result"] == "pass" and s["tree"] == sys.argv[2] else 1)
-PY
-}
-
 WARN_LINES=400; MAX_LINES=1000
 size_of() { # sha: hand-written lines changed by that commit
   git rev-parse -q --verify "$1^" >/dev/null || { echo 0; return; }
@@ -53,8 +44,8 @@ check_size() { # sha
 check() { # sha ref
   local tree; tree="$(git rev-parse "$1^{tree}")"
   local missing=()
-  for t in gate browser; do passed_for "$t" "$tree" || missing+=("$t"); done
-  case "$2" in refs/tags/v*) passed_for alpha "$tree" || missing+=(alpha) ;; esac
+  for t in gate browser; do passed "$t" "$tree" || missing+=("$t"); done
+  case "$2" in refs/tags/v*) passed alpha "$tree" || missing+=(alpha) ;; esac
   if [ "${#missing[@]}" -gt 0 ]; then
     echo "BLOCKED: $2 ($(git rev-parse --short "$1")) has not passed locally: ${missing[*]}" >&2
     echo "Run scripts/test.sh full (and scripts/alpha.sh for a release tag) on this exact content." >&2
