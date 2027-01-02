@@ -26,7 +26,9 @@ $env:PYTHON = "$venv/Scripts/python.exe"
 $env:CARGO_TARGET_DIR = 'C:\can\target'          # kept between runs: later builds are incremental
 $env:STATUS_DIR = 'C:\can\status'
 # x64 runs under emulation on ARM64 Windows (about 10x slower): timing budgets x3 there only
-$env:CAN_SLOW_FACTOR = if ((Get-CimInstance Win32_Processor).Architecture -eq 12) { '3' } else { '1' }
+$emulated = (Get-CimInstance Win32_Processor).Architecture -eq 12
+$env:CAN_SLOW_FACTOR = if ($emulated) { '3' } else { '1' }
+if ($emulated) { $env:CAN_SUITES = '2' }         # all at once, they wait for each other until they time out
 
 Invoke-Checked { & $bash scripts/test.sh fast } 'fast checks'
 Invoke-Checked { & $bash scripts/test.sh browser } 'browser suites'

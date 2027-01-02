@@ -132,8 +132,8 @@ export function openDrawing(code, save, fresh) {
     last = { tool: tool === 'select' ? 'pen' : tool, c: color, w: width };
   }
   function setTool(t) { tool = t; if (t !== 'select') sel = new Set(); mark(); paint(); }
-  function commit(next) { undo.push(strokes); if (undo.length > 200) undo.shift(); redo.length = 0; strokes = next; cache = null; mark(); paint(); }
-  function step(from, to) { if (!from.length) return; to.push(strokes); strokes = from.pop(); sel = new Set(); cache = null; mark(); paint(); }
+  function commit(next) { undo.push(strokes); if (undo.length > 200) undo.shift(); redo.length = 0; strokes = next; cache = null; mark(); paint(); later(); }
+  function step(from, to) { if (!from.length) return; to.push(strokes); strokes = from.pop(); sel = new Set(); cache = null; mark(); paint(); later(); }
 
   /* ---------- drawing on the screen ---------- */
   const css = getComputedStyle(document.documentElement);
@@ -248,14 +248,21 @@ export function openDrawing(code, save, fresh) {
   }
 
   /* ---------- closing: the block is written back ---------- */
-  let closed = false;
+  let closed = false; let kept = start; let timer = 0;
+  /* Also while drawing, a moment after each stroke and before the app is left or locked. */
+  function keep(text) {
+    clearTimeout(timer);
+    const now = INK().serialize({ ...d, strokes });
+    if (now === kept && !text) return;
+    if (save(now, text || '') !== false) kept = now;
+  }
+  function later() { clearTimeout(timer); timer = setTimeout(() => { if (S.draft === draft) keep(); }, 700); }
+  const draft = () => keep(); S.draft = draft;
   function close(text) {
     if (closed) return; closed = true;
     ro.disconnect();
-    ov.remove();
-    const now = INK().serialize({ ...d, strokes });
-    if (fresh && !strokes.length && !text) save(null, '');
-    else if (now !== start || text) save(now, text || '');
+    ov.remove(); if (S.draft === draft) S.draft = null;
+    if (fresh && !strokes.length && !text) { clearTimeout(timer); save(null, ''); } else keep(text);
   }
   ov.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); close(); }

@@ -9,10 +9,11 @@ export const api = window.CAN.call;
 export const $app = document.getElementById('app');
 export const MIN_PW = 15;
 export const S = { tree: null, sel: null, note: null, open: new Set(), preview: false, q: '', nav: false,
-            sync: null, syncLabel: '', canPick: false, canPickFile: false, deviceQuick: false, deviceQuickKind: '', inkText: false, mobile: false, idle: 300, quick: false, theme: 'dark', vaultCustom: false, vaultLabel: '', updates: null, updateCheck: null, version: '',
+            sync: null, syncLabel: '', canPick: false, canPickFile: false, canSave: false, deviceQuick: false, deviceQuickKind: '', inkText: false, mobile: false, idle: 300, quick: false, theme: 'dark', vaultCustom: false, vaultLabel: '', updates: null, updateCheck: null, version: '',
             set: { auto_sync: true, sync_interval: 60, live_preview: true, toolbar: true, daily_note: true, start_note: 'blank', auto_lock: 300, leave_lock: -1 }, away: false, pendingBio: null,
             timer: null, dirty: false, view: '', syncing: false, syncTimer: null, lastEdit: 0,
-            side: 'tree', tag: '', blobs: new Map() };
+            side: 'tree', tag: '', blobs: new Map(),
+            /** Writes the open drawing into the note. @type {(() => void) | null} */ draft: null };
 
 /* Large logo (icon followed by the name) for the lock screens; a light and a dark variant. */
 export const brand = () => h('div', { class: 'logo', role: 'img', 'aria-label': 'CtrlAltNotes' },
@@ -20,6 +21,10 @@ export const brand = () => h('div', { class: 'logo', role: 'img', 'aria-label': 
 
 export function h(tag, props, ...kids) {
   const e = document.createElement(tag);
+  // What is typed here is private: the web engine keeps no list of earlier entries, and for a password
+  // or key the keyboard neither corrects nor learns it, also while it is shown as plain text.
+  if (tag === 'input') e.setAttribute('autocomplete', 'off');
+  if (tag === 'input' && props?.type === 'password') { e.setAttribute('autocorrect', 'off'); e.setAttribute('autocapitalize', 'off'); e.setAttribute('spellcheck', 'false'); }
   for (const [k, v] of Object.entries(props || {})) {
     if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
     else if (v === true) e.setAttribute(k, ''); else if (v !== false && v != null) e.setAttribute(k, v);
@@ -36,6 +41,12 @@ export function toastBox() {
 }
 export function showToast(t, ms) { const box = toastBox(); box.append(t); while (box.children.length > 3) box.firstChild.remove(); setTimeout(() => t.remove(), ms); }
 export function toast(msg) { showToast(h('div', { class: 'toast', role: 'status' }, msg), 3200); }
+
+/* One place that says why something failed (a lock or a closed picker says nothing: the person sees it). */
+export const why = (e, fallback) => (e.code === 'throttled' ? tr('Too many attempts. Wait {n}s.', { n: e.retry }) : e.message || fallback || tr('error'));
+export function oops(e, fallback) { if (e.code !== 'locked' && e.code !== 'cancelled') toast(why(e, fallback)); }
+/* A menu or button action whose failure is shown rather than lost. */
+export const attempt = (fn) => async (...args) => { try { return await fn(...args); } catch (e) { oops(e); return undefined; } };
 
 /* ---------- theme (dark | light | system); dark is the default ---------- */
 /* A function, so the labels follow the language chosen after start-up. */
@@ -63,9 +74,9 @@ export const bioUnlock = () => (S.deviceQuickKind === 'face' || S.deviceQuickKin
 
 export function wipe() {            // drop decrypted content from the DOM and from memory
   clearTimeout(S.timer); clearInterval(S.syncTimer); S.dirty = false;
-  S.note = null; S.tree = null; S.sel = null; S.preview = false; S.q = ''; S.side = 'tree'; S.tag = '';
+  S.note = null; S.tree = null; S.sel = null; S.preview = false; S.q = ''; S.side = 'tree'; S.tag = ''; S.draft = null;
   for (const u of S.blobs.values()) URL.revokeObjectURL(u);      // decrypted images leave memory too
   S.blobs.clear();
-  document.querySelectorAll('.ov,.menu,.toast').forEach((n) => n.remove());
-  clear($app);
+  document.querySelectorAll('.ov,.menu,.toast').forEach((n) => { n.dispatchEvent(new Event('dismiss')); n.remove(); });   // a waiting dialog() answers null
+  clear($app); document.dispatchEvent(new Event('wiped'));
 }

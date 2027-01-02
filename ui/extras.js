@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* CtrlAltNotes UI: history, templates and the daily note, quick switcher, graph, import. */
-import { A, S, clear, h, toast } from './core.js';
+import { A, S, clear, h, toast, oops, attempt } from './core.js';
 import { allEntries, flush, openNote, sheet, tkey } from './editor.js';
 import { tr } from './i18n.js';
 import { refresh } from './menus.js';
@@ -11,16 +11,16 @@ import { renderTree } from './sidebar.js';
 /* ---------- note history ---------- */
 export async function showHistory(id) {
   await flush();
-  let revs; try { revs = await A('revisions', { id }); } catch (e) { toast(e.message); return; }
+  let revs; try { revs = await A('revisions', { id }); } catch (e) { oops(e); return; }
   const view = h('div', { class: 'md hview', 'aria-label': tr('Version preview') }, h('p', { class: 'hint' }, revs.length ? tr('Choose a version.') : tr('No earlier versions yet. A version is kept at most every 10 minutes while you edit.')));
   const restore = h('button', { type: 'button', class: 'primary', disabled: true }, tr('Restore this version'));
   let chosen = null;
   const list = h('div', { class: 'hlist', role: 'listbox', 'aria-label': tr('Versions') }, ...revs.map((r) => {
-    const b = h('button', { type: 'button', role: 'option', onclick: async () => {
+    const b = h('button', { type: 'button', role: 'option', onclick: attempt(async () => {
       list.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel')); b.classList.add('sel');
       const v = await A('get_revision', { id: r.id }); chosen = r.id; restore.disabled = false;
       clear(view); view.append(h('h3', {}, v.title || tr('Untitled')), window.renderMarkdown(v.body));
-    } }, new Date(r.created).toLocaleString(), h('small', {}, ' · ' + tr('{n} characters', { n: r.chars })));
+    }) }, new Date(r.created).toLocaleString(), h('small', {}, ' · ' + tr('{n} characters', { n: r.chars })));
     return b;
   }));
   const ov = h('div', { class: 'ov' }, h('div', { class: 'dlg wide', role: 'dialog', 'aria-label': tr('History') },
@@ -28,7 +28,7 @@ export async function showHistory(id) {
     h('div', { class: 'hgrid' }, list, view), h('div', { class: 'btns' }, restore)));
   restore.addEventListener('click', async () => {
     try { const r = await A('restore_revision', { id: chosen }); ov.remove(); await refresh(); await openNote(r.id); toast(tr('Version restored. The text it replaced is kept in the history.')); }
-    catch (e) { toast(e.message); }
+    catch (e) { oops(e); }
   });
   ov.addEventListener('click', (e) => { e.stopPropagation(); if (e.target === ov) ov.remove(); });
   ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') ov.remove(); });
@@ -56,7 +56,7 @@ export async function openToday() {
     const body = tpl ? fillTemplate((await A('get_note', { id: tpl.id })).body, day) : '# ' + day + '\n\n';
     const r = await A('create_note', { title: day, parent: folder.id, body });
     S.open.add(folder.id); await refresh(); await openNote(r.id);
-  } catch (e) { toast(e.message); }
+  } catch (e) { oops(e); }
 }
 
 /* ---------- quick switcher (Ctrl/Cmd+O) ---------- */
@@ -82,10 +82,10 @@ export async function openSwitcher() {
       n.create ? tr('Create note “{title}”', { title: n.create }) : (n.title || tr('Untitled')), n.archived ? h('span', { class: 'count' }, tr('archived')) : null)));
   };
   const close = () => ov.remove();
-  const pick = async (k) => {
+  const pick = attempt(async (k) => {
     const n = hits[k]; if (!n) return; close();
     if (n.create) { const r = await A('create_note', { title: n.create }); await refresh(); await openNote(r.id); } else await openNote(n.id);
-  };
+  });
   input.addEventListener('input', () => { cur = 0; paintList(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); cur = Math.min(cur + 1, hits.length - 1); paintList(); }
@@ -101,7 +101,7 @@ export async function openSwitcher() {
 /* ---------- graph of linked notes (built in memory, drawn with DOM calls) ---------- */
 export async function openGraph() {
   await flush();
-  let g; try { g = await A('graph'); } catch (e) { toast(e.message); return; }
+  let g; try { g = await A('graph'); } catch (e) { oops(e); return; }
   const SVGN = 'http://www.w3.org/2000/svg', W = 900, H = 600;
   const showAll = h('input', { type: 'checkbox', id: 'g-all' });
   const svg = document.createElementNS(SVGN, 'svg'); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.setAttribute('class', 'graph'); svg.setAttribute('role', 'group');   // not "img": its notes must stay reachable as links
@@ -173,8 +173,10 @@ export async function importNotes() {
     } catch (e) { status.textContent = tr('Import stopped: {reason}.', { reason: e.message || tr('error') }); }
     finally { busy = false; pickFiles.value = ''; pickDir.value = ''; }
   };
-  pickFiles.addEventListener('change', () => run([...pickFiles.files]));
-  pickDir.addEventListener('change', () => run([...pickDir.files]));
+  for (const i of [pickFiles, pickDir]) {
+    i.addEventListener('change', () => { sheet(false); run([...i.files]); });
+    i.addEventListener('cancel', () => sheet(false));
+  }
   const ov = h('div', { class: 'ov' }, h('div', { class: 'dlg wide', role: 'dialog', 'aria-label': tr('Import notes') },
     h('div', { class: 'dhead' }, h('h2', {}, tr('Import notes')), h('button', { 'aria-label': tr('Close import'), onclick: () => ov.remove() }, tr('Close'))),
     h('div', { class: 'hint' }, tr('Choose an export from another notes app: a .zip, an Evernote .enex, or a folder. Notes go into a new folder, with their folders, tags, images and attachments. Nothing leaves this device; everything is encrypted as it is imported.')),

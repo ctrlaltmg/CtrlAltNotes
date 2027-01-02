@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* CtrlAltNotes UI: first run, recovery key, joining, unlock and the main screen. */
-import { $app, A, S, api, applyTheme, bioLabel, bioUnlock, brand, h, toast, wipe } from './core.js';
+import { $app, A, S, api, applyTheme, bioLabel, bioUnlock, brand, h, toast, wipe, oops } from './core.js';
 import { LANGUAGES, languageCode, languagePref, setLanguage, systemLanguage, tr } from './i18n.js';
 import { startAutoSync } from './main.js';
+import { readNote } from './editor.js';
 import { dialog } from './menus.js';
 import { newPasswordFields } from './passwords.js';
 import { chooseSync } from './settings.js';
@@ -42,7 +43,7 @@ export function showCreate(note) {
     try {
       let pw = f.pw.value;
       const r = await A('create_vault', { password: pw }); f.reset();
-      showRecovery(r.recovery_key, async () => { await showMain(); await offerQuick(pw); pw = ''; await offerSync(); });
+      showRecovery(r.recovery_key, async () => { await showMain(false); await offerQuick(pw); pw = ''; await offerSync(); await afterUnlock(); });
     }
     catch (e) { err.textContent = e.message || tr('Could not create the vault.'); go.disabled = !f.state.valid; }
   } }, brand(), h('h1', {}, tr('Create your vault')), h('div', { class: 'sub' }, tr('Everything is encrypted on this device before it is stored or synced.')),
@@ -69,10 +70,12 @@ export function showJoin(note) {
   S.view = 'join'; wipe();
   const err = h('div', { class: 'err', role: 'alert' }, note || '');
   const pw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: tr('Vault password'), 'aria-label': tr('Vault password'), autofocus: !S.mobile });
+  let busy = false;
   const go = async (kind) => {
-    err.textContent = '';
-    try { let p = pw.value; await A('join_vault', { kind, password: p }); pw.value = ''; await showMain(); await offerQuick(p); p = ''; }
+    if (busy) return; busy = true; err.textContent = '';
+    try { let p = pw.value; await A('join_vault', { kind, password: p }); pw.value = ''; await showMain(false); await offerQuick(p); p = ''; await afterUnlock(); }
     catch (e) { pw.value = ''; if (e.code === 'cancelled') return; err.textContent = e.code === 'throttled' ? tr('Too many attempts. Wait {n}s.', { n: e.retry }) : (e.message || tr('Could not join.')); }
+    finally { busy = false; }
   };
   $app.append(h('div', { class: 'lock' }, h('div', { class: 'form' },
     brand(), h('h1', {}, tr('Use an existing vault')),
@@ -95,12 +98,12 @@ export async function offerQuick(password) {
     [[tr('Not now'), null]]);
   if (!r) return;
   try { await A('quick_enroll_device', { password, label: bioLabel(), lang: languageCode() }); await refreshStatus(); toast(tr('Enabled.')); }
-  catch (e) { if (e.code !== 'cancelled') toast(e.message || tr('Could not set up.')); }
+  catch (e) { oops(e, tr('Could not set up.')); }
 }
 
 /* Right after creating a vault (desktop): sync is on by default once a location is chosen. */
 export async function offerSync() {
-  if (S.sync) return;
+  if (S.sync || S.view !== 'main') return;                // locked while the question before was open
   if (!S.canPick) {
     if (!S.canPickFile) return;
     const r = await dialog(tr('Sync your notes'), [], tr('New sync file…'),
@@ -159,17 +162,18 @@ export function showUnlock(note) {
   api('status').then((st) => {
     S.deviceQuick = !!st.device_quick; S.deviceQuickKind = st.device_quick_kind || '';
     if (S.deviceQuick) key.textContent = bioUnlock();
-    if (st.quick && (S.deviceQuick || window.CANQuick.supported())) {
+    if (st.quick && (S.deviceQuick || (!S.mobile && window.CANQuick.supported()))) {
       key.hidden = false;
       // phones ask for the face or fingerprint at once, but only with the app in front
       if (S.deviceQuick) { if (S.away) S.pendingBio = () => { if (S.view === 'unlock') key.click(); }; else key.click(); }
     }
   }).catch(() => {});
+  const go = h('button', { class: 'go', type: 'submit' }, tr('Unlock'));
   const form = h('form', { onsubmit: async (ev) => {
-    ev.preventDefault(); err.textContent = '';
+    ev.preventDefault(); if (go.disabled) return; err.textContent = ''; go.disabled = true;       // a second Enter is not a second guess
     try { await A('unlock', useRec ? { recovery: pw.value } : { password: pw.value }); pw.value = ''; await showMain(); }
-    catch (e) { pw.value = ''; err.textContent = failMsg(e) || tr('Could not unlock.'); }
-  } }, brand(), pw, h('button', { class: 'go', type: 'submit' }, tr('Unlock')), key, err, alt, vaultSwitcher(err));
+    catch (e) { pw.value = ''; err.textContent = failMsg(e) || (/already open/.test(e.message) ? tr('This vault is already open in another CtrlAltNotes window.') : tr('Could not unlock.')); go.disabled = false; }
+  } }, brand(), pw, go, key, err, alt, vaultSwitcher(err));
   $app.append(h('div', { class: 'lock' }, form));
   if (!S.mobile) pw.focus();                       // phones: iOS would then ignore the tap that opens the keyboard
 }
@@ -177,7 +181,7 @@ export function showUnlock(note) {
 /* ---------- main ---------- */
 export async function refreshStatus() {
   const st = await api('status');
-  S.sync = st.sync; S.syncLabel = st.sync_label || ''; S.canPick = !!st.can_pick; S.canPickFile = !!st.can_pick_file; S.deviceQuick = !!st.device_quick; S.deviceQuickKind = st.device_quick_kind || ''; S.mobile = !!st.mobile; S.inkText = !!st.ink_text; document.documentElement.classList.toggle('phone', S.mobile); S.idle = st.idle_lock || 300; S.quick = !!st.quick;
+  S.sync = st.sync; S.syncLabel = st.sync_label || ''; S.canPick = !!st.can_pick; S.canPickFile = !!st.can_pick_file; S.canSave = S.canPick || !!st.can_save_file; S.deviceQuick = !!st.device_quick; S.deviceQuickKind = st.device_quick_kind || ''; S.mobile = !!st.mobile; S.inkText = !!st.ink_text; document.documentElement.classList.toggle('phone', S.mobile); S.idle = st.idle_lock || 300; S.quick = !!st.quick;
   S.vaultCustom = !!st.vault_custom; S.vaultLabel = st.vault_label || '';
   S.updates = st.updates || null; S.updateCheck = typeof st.update_check === 'boolean' ? st.update_check : null; S.version = st.version || '';
   if (st.theme) applyTheme(st.theme);
@@ -185,13 +189,14 @@ export async function refreshStatus() {
   if (st.settings) S.set = st.settings;
   return st;
 }
-export async function showMain() {
+/* `ask` false: the caller has questions of its own and asks about updates after them, one at a time. */
+export async function showMain(ask = true) {
   const first = S.view !== 'main';
   S.view = 'main'; await refreshStatus(); await loadTree();
   if (first) { S.note = null; S.sel = null; }
-  if (first && S.set.start_note === 'last') { const id = latestNoteId(S.tree); if (id) { try { S.note = await A('get_note', { id }); S.sel = id; } catch (_) { /* start blank */ } } }
+  if (first && S.set.start_note === 'last') { const id = latestNoteId(S.tree); if (id) { try { S.note = await readNote(id); S.sel = id; } catch (_) { /* start blank */ } } }
   draw(); startAutoSync();
-  if (first) afterUnlock();
+  if (first && ask) afterUnlock();
 }
 /* Id of the most recently edited note anywhere in the tree (null when there are none). */
 export function latestNoteId(node) {
@@ -199,4 +204,4 @@ export function latestNoteId(node) {
   const walk = (n) => { for (const x of n.notes || []) if (!best || x.modified > best.modified) best = x; for (const f of n.folders || []) walk(f); };
   walk(node); return best ? best.id : null;
 }
-export async function loadTree() { S.tree = await A('tree'); }
+export async function loadTree() { const t = await A('tree'); if (S.view === 'main') S.tree = t; }       // never keep one that arrives after a lock

@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* CtrlAltNotes UI: attachments (decrypted only into memory) and note passwords. */
-import { A, S, h, toast } from './core.js';
-import { edit, flush, insertAt, openNote, setStatus } from './editor.js';
+import { A, S, h, toast, oops } from './core.js';
+import { allSaved, flush, insertInto, openNote, setStatus } from './editor.js';
 import { tr } from './i18n.js';
 import { dialog, refresh } from './menus.js';
 import { newPasswordFields } from './passwords.js';
@@ -29,19 +29,19 @@ export async function loadAttachment(id) {
 }
 export async function saveAttachment(id, name) {
   try {
-    if (S.canPick) { await A('save_attachment', { id, name }); toast(tr('Saved. The saved copy is not encrypted.')); return; }
+    if (S.canSave) { await A('save_attachment', { id, name }); toast(tr('Saved. The saved copy is not encrypted.')); return; }
     const r = await A('get_attachment', { id });
     saveDownload({ data: r.data, mime: r.mime === 'application/pdf' ? r.mime : 'application/octet-stream', name: r.name });
     toast(tr('Downloaded. The downloaded copy is not encrypted.'));
-  } catch (e) { if (e.code !== 'cancelled') toast(e.message); }
+  } catch (e) { oops(e); }
 }
 export const MAX_ATTACH = 4 * 1024 * 1024;
-/* `at` is the editor's textarea, or a function giving the one to insert into when a file is
- * ready (the phone editor may be editing another block by then). */
-export async function attachFiles(files, at) {
+const MAX_AT_ONCE = 20;
+export async function attachFiles(files) {
   if (!S.note) return;
   const note = S.note.id;
-  for (const f of files.slice(0, 20)) {
+  if (files.length > MAX_AT_ONCE) toast(tr('Only the first {n} files are attached at once. Add the others after.', { n: MAX_AT_ONCE }));
+  for (const f of files.slice(0, MAX_AT_ONCE)) {
     if (f.size > MAX_ATTACH) { toast(tr('“{name}” is larger than 4 MB.', { name: f.name })); continue; }
     try {
       setStatus(tr('Encrypting {name}…', { name: f.name }));
@@ -49,13 +49,14 @@ export async function attachFiles(files, at) {
       const r = await A('add_attachment', { note, name: f.name || tr('pasted image'), data });
       const label = (r.name || 'file').replace(/[[\]()]/g, '');
       const md = (r.mime.startsWith('image/') ? '![' + label + ']' : '[' + label + ']') + '(attachment:' + r.id + ')';
-      if (!S.note || S.note.id !== note) return;          // another note is open now
-      const ta = typeof at === 'function' ? at() : at;
-      const before = ta.value.slice(0, ta.selectionStart);
-      const sep = before === '' || before.endsWith('\n') ? '' : '\n';      // always on a line of its own
-      edit(ta, insertAt(sep + md + '\n'));       // edit() fires 'input': saved and previewed like typing
+      const line = (before) => (before === '' || before.endsWith('\n') ? '' : '\n') + md + '\n';      // always on a line of its own
+      // written like typing, where the caret is; another note is open by now: at the end of its own
+      if (!insertInto(note, line)) {
+        await flush();
+        const n = await A('get_note', { id: note }); await A('update_note', { id: note, base: n.body, body: n.body + line(n.body) }); await refresh();
+      }
       if (r.mime.startsWith('image/')) toast(tr('Image attached. Location and camera details were removed.'));
-    } catch (e) { toast(e.message || tr('Could not attach the file.')); }
+    } catch (e) { oops(e, tr('Could not attach the file.')); if (e.code === 'locked') return; }
   }
 }
 
@@ -69,15 +70,15 @@ export function lockPanel(n) {
     catch (x) { pw.value = ''; err.textContent = x.code === 'throttled' ? tr('Too many attempts. Wait {n}s.', { n: x.retry }) : tr('Wrong note password.'); }
   } }, h('div', { class: 'lockico' }, ICON_LOCK()), h('p', {}, tr('This note is locked with its own password. Its text stays encrypted, even while the vault is open.')),
     pw, h('button', { type: 'submit', class: 'primary' }, tr('Open note')), err);
-  setTimeout(() => pw.focus(), 0);
+  if (!S.mobile) setTimeout(() => pw.focus(), 0);      // phones: iOS would then ignore the tap that opens the keyboard
   return form;
 }
 export async function closeLockedNote() {
-  await flush(); if (!S.note) return;
-  try { await A('close_note', { id: S.note.id }); await openNote(S.note.id); } catch (e) { toast(e.message); }
+  if (!(await allSaved()) || !S.note) return;
+  try { await A('close_note', { id: S.note.id }); await openNote(S.note.id); } catch (e) { oops(e); }
 }
 export async function lockNote(id) {
-  await flush();
+  if (!(await allSaved())) return;
   const err = h('div', { class: 'err' });
   const go = h('button', { type: 'submit', class: 'primary', disabled: true }, tr('Lock note'));
   const f = newPasswordFields((ok) => { go.disabled = !ok; });
@@ -92,7 +93,7 @@ export async function lockNote(id) {
     try { await A('lock_note', { id, password: f.pw.value }); f.reset(); ov.remove(); await refresh(); if (S.sel === id) await openNote(id); toast(tr('Note locked.')); }
     catch (x) { err.textContent = x.message || tr('Could not lock the note.'); go.disabled = !f.state.valid; }
   });
-  document.body.append(ov); f.focus();
+  document.body.append(ov); if (!S.mobile) f.focus();
 }
 export async function removeLock(id) {
   const r = await dialog(tr('Remove the note lock'), [{ name: 'pw', label: tr('Note password'), type: 'password' }], tr('Remove lock'),

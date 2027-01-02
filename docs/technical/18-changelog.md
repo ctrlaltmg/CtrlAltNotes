@@ -7,6 +7,27 @@ order: 18
 
 ## Unreleased
 
+* **Nothing you write gets lost**, also when something goes wrong at the same moment:
+  * a note that cannot be saved (a full disk, a folder that is gone) stays open with your text, says why, and is saved again as soon as possible; before, opening another note dropped the text. Opening another note then asks whether to discard the changes, and moving it to the trash, changing the password or replacing the key waits until the text is saved. Locking still locks, and says if the last changes could not be saved;
+  * an edit that arrives from another device while you are writing in the same note is combined with yours, or kept as a conflict note; before, your next save replaced it;
+  * a note deleted on another device while you write in it comes back with your text;
+  * pinning, renaming or moving a note, and attaching a file, no longer undo what was typed just before;
+  * a note given a new title on two devices at once keeps both;
+  * setting up a vault from your cloud that fails half-way leaves nothing behind, so it can be tried again;
+  * a drawing is saved after each stroke, not only on **Done**, so locking or leaving the app keeps it, also when another device deletes the note or removes the drawing meanwhile.
+* **A sync no longer disturbs you**: the caret, the scroll position and a password being typed stay where they are, and an update offer can no longer be accepted by the key you happened to press.
+* **Export and saving attachments on phones and tablets**, to any place the system's file screen reaches. The buttons were there but did nothing.
+* **Privacy: keyboards do not learn your recovery key**, or a password while it is shown. On phones the recovery key was typed in an ordinary text field, which a keyboard may correct and remember. The app also asks the web engine to keep no list of earlier entries (note titles, folder names) for any field.
+* **One running app per vault**: opening a vault that is already open in another CtrlAltNotes window says so, instead of letting two windows write over each other.
+* Phones: no keyboard that refuses to open on locked notes and in the plain Markdown editor; long menus scroll instead of running off the screen; closing the import screen no longer keeps the vault from locking when you leave the app; security keys are only offered where they work; Android no longer reads and writes the sync file on the thread that draws the app.
+* Long notes: the page no longer jumps away from the line being written, on computers and phones. The editor and the preview scroll inside the window, and the preview follows the editor until it is scrolled by hand.
+* Phones: tapping into a long paragraph puts the caret's line where the finger was, leaving it keeps the place, and the formatting bar no longer covers the line being written.
+* iPhone: the formatting bar no longer ends up behind the keyboard's own bar.
+* Undo now takes back a formatting button, and what was typed before it.
+* Accessibility, phones: a screen reader can start writing in an empty note; the place to write was hidden from it.
+* Settings on computers no longer shows a stray “null” under Auto-lock.
+* Computers: the empty screen has a **New note** button, as on phones, and a new vault asks its first questions one at a time. A button that cannot be used yet looks that way in every window, and the button chosen with the keyboard has a clear ring around it.
+* Actions that fail now say so, and too many wrong passwords says how long to wait everywhere. An import no longer stops at a linked file with a `%` in its name. Attaching more than 20 files at once says that only the first 20 are attached, and a file still being read when you open another note goes into its own note. A file that is ready while a dialog is open no longer takes the keyboard from it, which could put part of a password into the note.
 * **Security: one less library that talks to other programs.** Tauri's opener plugin, used only to open links, brought in `zbus`, which has a denial-of-service flaw on Linux ([RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724)) and no fixed plugin yet. CtrlAltNotes never used that part, so it was not affected. The app now opens links itself, which removes the plugin and 28 packages; the link is checked again in Rust (web and mail links only, and only while the vault is open), and the page no longer has any plugin permission.
 * Security, Linux: `field-offset`, which the window toolkit (GTK) uses, is updated to 0.3.8. Older versions were withdrawn by their author because safe code could misuse them to read freed memory ([details](https://github.com/Diggsey/rust-field-offset/issues/31)).
 * Tests: every check now starts the built desktop app and makes sure it stays open.

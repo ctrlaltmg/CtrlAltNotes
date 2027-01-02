@@ -7,6 +7,7 @@ Run:  cargo build -p ctrlaltnotes-test-host && python3 tests/e2e_ui.py target/de
 """
 import os, re, subprocess, sys, tempfile, time
 from playwright.sync_api import sync_playwright, expect
+expect.set_options(timeout=5000 * int(os.environ.get("CAN_SLOW_FACTOR", "1")))   # more only on an emulated processor
 
 BIN = sys.argv[1]
 PW = "Tangerine Lantern Walrus Quartz 92"
@@ -100,6 +101,8 @@ try:
         cont = page.get_by_role("button", name="Continue")
         expect(cont).to_be_disabled()
         page.get_by_label("I have saved my recovery key.").check()
+        page.keyboard.press("Tab")
+        check("the button chosen with the keyboard has a ring around it", cont.evaluate("e => e === document.activeElement && getComputedStyle(e).outlineStyle") == "solid")
         cont.click()
         expect(page.get_by_text("No notes yet.")).to_be_visible()
 

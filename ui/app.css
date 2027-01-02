@@ -9,14 +9,16 @@
 body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
 button,input,textarea,select{font:inherit;color:inherit}
 button{background:none;border:0;padding:.25rem .5rem;border-radius:6px;cursor:pointer;color:var(--mute)}
-button:hover,button:focus-visible{color:var(--fg);background:var(--line);outline:none}
+button:hover,button:focus-visible{color:var(--fg);background:var(--line)}
 :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.dgrp button:focus-visible,.hlist button:focus-visible{outline-offset:-2px}   /* these scroll, which would cut off a ring outside the button */
+.ov .dlg:focus{outline:none}                     /* a dialog that takes the focus itself, without choosing a button */
 .lock{display:grid;place-items:center;height:100%;padding:16px}
 .lock form,.lock .form{width:min(340px,100%);display:grid;gap:14px}
 .lock h1{font-size:1.1rem;font-weight:500;letter-spacing:.02em;margin:0 0 6px}
 .lock input{width:100%;padding:.65rem .75rem;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 .lock .go{background:var(--fg);color:var(--bg);padding:.6rem;border-radius:8px}
-.lock .go:hover{background:var(--fg);color:var(--bg);opacity:.88}
+.lock .go:hover:not(:disabled){background:var(--fg);color:var(--bg);opacity:.88}
 .lock .alt{font-size:.85rem;text-align:center}
 .err{color:var(--danger);font-size:.85rem;min-height:1.2em}
 .shell{display:grid;grid-template-columns:var(--sw,280px) 1fr;height:100%}
@@ -32,8 +34,8 @@ aside{background:var(--panel);border-right:1px solid var(--line);display:flex;fl
 .caret{width:1em;color:var(--mute);font-size:.75rem}
 .kids{margin-left:14px;border-left:1px solid var(--line);padding-left:4px}
 .empty{color:var(--mute);padding:24px;text-align:center}
-.phone-empty{display:flex;flex-direction:column;align-items:center;gap:12px;padding-top:28vh}.phone-empty p{margin:0 0 8px}.phone-empty .go{min-width:220px;background:var(--fg);color:var(--bg);padding:.7rem 1rem;border-radius:10px}.phone-empty .alt{color:var(--mute);font-size:.9rem;padding:.5rem 1rem}
-@media (min-width:721px){.phone-empty .alt{display:none}}           /* a tablet: the list is already on screen */
+.blank{display:flex;flex-direction:column;align-items:center;gap:12px;padding-top:28vh}.blank p{margin:0 0 8px}.blank .go{min-width:220px;background:var(--fg);color:var(--bg);padding:.7rem 1rem;border-radius:10px}.blank .alt{color:var(--mute);font-size:.9rem;padding:.5rem 1rem}
+@media (min-width:721px){.blank .alt{display:none}}           /* a tablet: the list is already on screen */
 /* touch screens in the wide layout (a tablet) have no menu bar or right click: New stays in the footer */
 @media (min-width:721px){html.phone .sfoot{display:flex;gap:8px;justify-content:space-between;align-items:center}html.phone .sfoot .newbtn{display:inline-block}html.phone .sfoot .sfoot-sp{display:none}}
 input[type=checkbox],input[type=radio]{accent-color:var(--acc)}
@@ -59,7 +61,7 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .md .callout-note .callout-title{color:var(--acc)}.md .callout-tip .callout-title{color:#5b9e8c}.md .callout-important .callout-title{color:#7f8fd1}.md .callout-warning .callout-title{color:#c08a2e}.md .callout-caution .callout-title{color:var(--danger)}
 .md sup.fnref{font-size:.75em;line-height:0}.md sup.fnref a{text-decoration:none;padding:0 .1em}
 .md .footnotes{font-size:.88em;color:var(--mute)}.md .footnotes hr{margin:1.8em 0 .6em}
-.menu{position:fixed;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px;box-shadow:0 6px 24px #0002;z-index:9;min-width:150px}
+.menu{position:fixed;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:4px;box-shadow:0 6px 24px #0002;z-index:9;min-width:150px;max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain}
 .menu button{display:block;width:100%;text-align:left;color:var(--fg)}.menu .del{color:var(--danger)}
 .toasts{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;z-index:60;pointer-events:none;max-width:calc(100vw - 32px)}
 .toast{background:var(--fg);color:var(--bg);padding:.5rem .9rem;border-radius:8px;font-size:.85rem;pointer-events:auto;text-align:center}
@@ -71,7 +73,7 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .lock .sub{color:var(--mute);font-size:.85rem;margin:-6px 0 4px}
 .lock label.chk{display:flex;gap:8px;align-items:flex-start;font-size:.85rem;color:var(--mute)}
 .lock label.chk input{width:auto;margin-top:.3rem}
-.lock .go[disabled]{opacity:.4;cursor:not-allowed}
+button:disabled{opacity:.4;cursor:not-allowed}
 .meter{height:4px;border-radius:2px;background:var(--line);overflow:hidden}.meter>i{display:block;height:100%;width:0;background:var(--danger);transition:width .15s}
 .meter.ok>i{background:var(--acc)}
 .hint{font-size:.8rem;color:var(--mute);min-height:1.2em}
@@ -90,7 +92,7 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .ov .dlg input[type=checkbox]{width:auto;flex:none}
 .ov .dlg .btns{display:flex;gap:8px;justify-content:flex-end}
 .ov .dlg .primary{background:var(--fg);color:var(--bg)}
-.ov .dlg .primary:hover{background:var(--fg);color:var(--bg);opacity:.88}
+.ov .dlg .primary:hover:not(:disabled){background:var(--fg);color:var(--bg);opacity:.88}
 .ov .dlg .reckey{margin:4px 0}
 .ov .dlg p{margin:0;line-height:1.4}
 /* ---- editor: toolbar, split live preview ---- */
@@ -98,8 +100,13 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0}
 .tbar{display:flex;flex-wrap:wrap;gap:2px;align-items:center;padding:4px 0 8px;border-bottom:1px solid var(--line);margin-bottom:10px;position:sticky;top:0;background:var(--bg);z-index:2}
 .tbar button{min-width:2rem;padding:.2rem .5rem;font-size:.82rem}.tbar .sep{width:1px;height:1.2rem;background:var(--line);margin:0 4px}
 .split{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start}
-.split .ed{min-height:68vh}.split .md{border-left:1px solid var(--line);padding-left:24px;min-height:68vh;overflow-wrap:anywhere}
-@media (max-width:900px){.split{grid-template-columns:1fr}.split .md{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:12px}}
+/* writing: the page is as tall as the window and the text scrolls inside it, so the line being typed
+   is always in sight. A very low window scrolls the page instead */
+.doc:has(>.fit){padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+.page.fit{display:flex;flex-direction:column;height:100%;min-height:380px}.fit>*{flex:none}.fit>.ed,.fit>.split{flex:1;min-height:0}
+.fit .blinks{margin-top:10px;max-height:20%;overflow-y:auto}
+.split{grid-template-rows:minmax(0,1fr)}.split .ed{height:100%;min-height:0}.split .md{border-left:1px solid var(--line);padding-left:24px;height:100%;overflow-y:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+@media (max-width:900px){.split{grid-template-columns:1fr;grid-template-rows:repeat(2,minmax(0,1fr))}.split .md{border-left:0;padding-left:0;border-top:1px solid var(--line);padding-top:12px}}
 .md u{text-underline-offset:2px}.md mark{background:#ffe58a;color:#1c1c1b;border-radius:3px;padding:0 .15em;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 /* anything inside a highlight stays on the yellow and keeps the dark text, in every theme
    (theme colours such as the code background or the accent would be unreadable on yellow) */
@@ -194,7 +201,7 @@ body.resizing{cursor:col-resize;user-select:none}
 .banner{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:4px 0 10px;color:var(--mute);font-size:.88rem}
 .lockpanel{display:grid;gap:10px;max-width:340px;margin:8vh auto 0;text-align:center}
 .lockpanel input{padding:.6rem .75rem;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
-.lockpanel .primary{background:var(--fg);color:var(--bg);padding:.55rem}.lockpanel .primary:hover{background:var(--fg);color:var(--bg);opacity:.88}
+.lockpanel .primary{background:var(--fg);color:var(--bg);padding:.55rem}.lockpanel .primary:hover:not(:disabled){background:var(--fg);color:var(--bg);opacity:.88}
 .lockico{color:var(--mute)}.lockico svg{width:34px;height:34px}
 .blinks{margin:28px 0 0;padding-top:10px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.88rem}.blinks:empty{display:none}
 .blinks .shead{width:100%;padding:0}.blinks a{color:var(--acc)}
@@ -344,6 +351,7 @@ button:active:not(:disabled){transform:scale(.97)}
 .lpsrc{font:14px/1.6 var(--mono);color:var(--mute);white-space:pre-wrap;overflow-wrap:anywhere;margin:.35em 0}
 .lped{display:block;width:calc(100% + 16px);margin:.2em -8px;padding:6px 8px;border:0;border-radius:8px;resize:none;overflow:hidden;outline:none;
   background:color-mix(in srgb,var(--panel) 85%,transparent);color:var(--fg);font:16px/1.6 var(--sans);caret-color:var(--acc);animation:can-fade .18s ease-out both}
+.doc .twin{position:absolute;visibility:hidden;min-height:0;overflow:hidden;animation:none}
 .lped.code{font:14.5px/1.6 var(--mono)}
 .lptail{min-height:38vh;cursor:text}
 .lp:not(:has(.lpb,.lped)) .lptail::before{content:attr(data-hint);color:var(--mute);display:block;padding:8px 0}
@@ -361,7 +369,8 @@ html.phone.typing .tbar{transform:none}
 html.phone .tbar button{flex:none;min-width:42px;height:38px;border-radius:10px}
 html.phone .tbar .sep{flex:none;width:1px;height:20px;margin:0 3px;background:var(--line)}
 html.phone .tbar .done{flex:none;margin-left:4px;color:var(--acc);opacity:1;border-left:1px solid var(--line);border-radius:0 10px 10px 0}
-html.phone.typing .doc{padding-bottom:calc(64px + var(--kb,0px))}
+/* the page ends above the bar, so the line being typed never hides behind it */
+html.phone.typing .doc{margin-bottom:calc(53px + var(--kb,0px) + max(6px,env(safe-area-inset-bottom) - var(--kb,0px)))}
 @media (prefers-reduced-motion:reduce){html.phone .tbar{transition:none}}
 
 /* ---- phones: dragging the sidebar with a finger ---- */
@@ -405,7 +414,7 @@ figure.ink.edit:hover,figure.ink.edit:focus-visible{border-color:var(--acc)}
 .dsw span{width:20px;height:20px;border-radius:50%;background:currentColor}
 .dwd span{display:block;width:20px;border-radius:9px;background:var(--fg)}
 .dwd .w0{height:2px}.dwd .w1{height:4px}.dwd .w2{height:8px}
-.ddone{flex:none;min-height:40px;padding:0 14px;border-radius:9px;background:var(--fg);color:var(--bg)}
+.ddone,.ddone:hover,.ddone:focus-visible{flex:none;min-height:40px;padding:0 14px;border-radius:9px;background:var(--fg);color:var(--bg)}
 .dstage{flex:1;min-height:0;display:grid;place-items:start center;padding-top:8px;overflow:hidden}
 .dcanvas{display:block;touch-action:none;border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:crosshair;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .ov .dlg textarea.drec{width:100%;min-height:6em;padding:.5rem .65rem;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--fg);font:inherit;resize:vertical}

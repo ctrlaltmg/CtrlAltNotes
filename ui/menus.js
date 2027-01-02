@@ -2,8 +2,8 @@
 /* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* CtrlAltNotes UI: context menus, dialogs, pin / trash / restore / move / new. */
 import { lockNote, removeLock } from './attachments.js';
-import { A, S, h, showToast, toast } from './core.js';
-import { flush, openNote, renderDoc } from './editor.js';
+import { A, S, h, showToast, toast, oops, attempt } from './core.js';
+import { allSaved, closeNote, openNote, reloadNote } from './editor.js';
 import { fillTemplate, showHistory, templates } from './extras.js';
 import { tr } from './i18n.js';
 import { loadTree } from './screens.js';
@@ -18,28 +18,32 @@ document.addEventListener('pointerdown', (e) => { if (!(/** @type {Element} */ (
 export function menu(x, y, items) {
   closeMenus();
   const m = h('div', { class: 'menu', role: 'menu' }, ...items.map(([label, fn, cls]) => h('button', { role: 'menuitem', class: cls || '', onclick: (e) => { e.stopPropagation(); closeMenus(); fn(); } }, label)));
-  m.style.left = Math.max(4, Math.min(x, innerWidth - 200)) + 'px'; m.style.top = Math.max(4, Math.min(y, innerHeight - 40 - items.length * 34)) + 'px';
-  document.body.append(m);
+  document.body.append(m);                                  // its size is known now; a long one scrolls (app.css)
+  m.style.left = Math.max(4, Math.min(x, innerWidth - m.offsetWidth - 8)) + 'px'; m.style.top = Math.max(8, Math.min(y, innerHeight - m.offsetHeight - 8)) + 'px';
 }
 /* Generic modal. fields: [{name,label,type,value}] -> resolves {name:value, alt} or null (cancel).
- * `altButtons` = [[label, value], ...] extra buttons that resolve with out.alt = value. */
-export function dialog(title, fields, okLabel, extra, altButtons) {
+ * `altButtons` = [[label, value], ...] extra buttons that resolve with out.alt = value.
+ * `quiet`: opened by the app itself, perhaps while the person types, so no key may accept it. */
+export function dialog(title, fields, okLabel, extra, altButtons, quiet) {
   return new Promise((res) => {
     const inputs = {};
     const form = h('form', { class: 'dlg', role: 'dialog', 'aria-label': title },
       h('h2', {}, title), extra || null,
-      ...fields.map((f) => { inputs[f.name] = h('input', { type: f.type || 'text', value: f.value || '', 'aria-label': f.label, placeholder: f.label, autocomplete: f.type === 'password' ? 'off' : 'on' }); return inputs[f.name]; }),
+      ...fields.map((f) => { inputs[f.name] = h('input', { type: f.type || 'text', value: f.value || '', 'aria-label': f.label, placeholder: f.label }); return inputs[f.name]; }),
       // a button that answers null ("Not now", "Skip") already dismisses, so no second Cancel
       h('div', { class: 'btns' }, (altButtons || []).some(([, v]) => v === null) ? null : h('button', { type: 'button', onclick: () => done(null) }, tr('Cancel')),
         ...(altButtons || []).map(([l, v]) => h('button', { type: 'button', onclick: () => { const o = {}; for (const k in inputs) o[k] = inputs[k].value; o.alt = v; done(v === null ? null : o); } }, l)),
         h('button', { type: 'submit', class: 'primary' }, okLabel || 'OK')));
     const ov = h('div', { class: 'ov' }, form);
-    const done = (v) => { ov.remove(); res(v); };
+    const from = /** @type {HTMLElement | null} */ (document.activeElement);
+    // computers: the keyboard goes back to where it was
+    const done = (v) => { ov.remove(); if (!S.mobile && from?.isConnected) from.focus({ preventScroll: true }); res(v); };
     form.addEventListener('submit', (e) => { e.preventDefault(); const out = {}; for (const k in inputs) out[k] = inputs[k].value; done(out); });
     ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') done(null); });
+    ov.addEventListener('dismiss', () => done(null));          // the vault was locked
     ov.addEventListener('click', (e) => { e.stopPropagation(); });
     document.body.append(ov);
-    const first = Object.values(inputs)[0]; if (first) { first.focus(); first.select(); } else { form.querySelector('.primary').focus(); }
+    const first = Object.values(inputs)[0]; if (first) { if (!S.mobile) { first.focus(); first.select(); } } else if (quiet || S.mobile) { form.tabIndex = -1; form.focus(); } else { form.querySelector('.primary').focus(); }
   });
 }
 export const ask = async (label, initial) => { const r = await dialog(label, [{ name: 'v', label, value: initial }]); return r ? r.v : null; };
@@ -47,9 +51,9 @@ export const ask = async (label, initial) => { const r = await dialog(label, [{ 
 export function itemMenu(x, y, item, kind) {
   const items = [];
   if (kind === 'folder') items.push([tr('New note here'), () => newItem('note', item.id)], [tr('New subfolder'), () => newItem('folder', item.id)],
-    [tr('Rename'), async () => { const v = await ask(tr('Folder name'), item.name); if (v) { await A('rename_folder', { id: item.id, name: v }); await refresh(); } }]);
+    [tr('Rename'), attempt(async () => { const v = await ask(tr('Folder name'), item.name); if (v) { await A('rename_folder', { id: item.id, name: v }); await refresh(); } })]);
   else {
-    items.push([tr('Rename'), async () => { const v = await ask(tr('Title'), item.title); if (v) { await A('update_note', { id: item.id, title: v }); if (S.sel === item.id) await openNote(item.id); else await refresh(); } }],
+    items.push([tr('Rename'), attempt(async () => { const v = await ask(tr('Title'), item.title); if (v && await allSaved()) { await A('update_note', { id: item.id, title: v }); await refresh(); } })],
       [item.pinned ? tr('Unpin') : tr('Pin to top'), () => setFlag(item.id, { pinned: !item.pinned })],
       [item.favorite ? tr('Remove from favourites') : tr('Add to favourites'), () => setFlag(item.id, { favorite: !item.favorite })],
       [item.archived ? tr('Move out of the archive') : tr('Archive'), () => setFlag(item.id, { archived: !item.archived })]);
@@ -60,35 +64,35 @@ export function itemMenu(x, y, item, kind) {
   menu(x, y, items);
 }
 export async function setFlag(id, flags) {
-  try { await A('set_note_flags', Object.assign({ id }, flags)); if (S.sel === id) S.note = await A('get_note', { id }); await refresh(); renderDoc(); }
-  catch (e) { toast(e.message); }
+  try { if (!(await allSaved())) return; await A('set_note_flags', Object.assign({ id }, flags)); await refresh(); }
+  catch (e) { oops(e); }
 }
 export async function trashItem(id) {
-  await flush();
+  if (!(await allSaved())) return;
   try {
     await A('trash_item', { id });
-    if (S.sel === id) { S.sel = null; S.note = null; renderDoc(); }
+    if (S.sel === id) closeNote();
     await refresh(); toastUndo(tr('Moved to the trash.'), async () => { await A('restore_item', { id }); await refresh(); });
-  } catch (e) { toast(e.message); }
+  } catch (e) { oops(e); }
 }
 export function toastUndo(msg, undo) {
-  const b = h('button', { type: 'button', onclick: async () => { t.remove(); try { await undo(); } catch (e) { toast(e.message); } } }, tr('Undo'));
+  const b = h('button', { type: 'button', onclick: async () => { t.remove(); try { await undo(); } catch (e) { oops(e); } } }, tr('Undo'));
   const t = h('div', { class: 'toast', role: 'status' }, msg + ' ', b); showToast(t, 6000);
 }
-export async function restoreItem(id) { try { await A('restore_item', { id }); await refresh(); if (S.sel === id) await openNote(id); toast(tr('Restored.')); } catch (e) { toast(e.message); } }
+export async function restoreItem(id) { try { await A('restore_item', { id }); await refresh(); toast(tr('Restored.')); } catch (e) { oops(e); } }
 export async function deleteForever(t) {
   const v = await ask(tr('Delete “{title}” for good? Type DELETE', { title: t.title || tr('Untitled') }), ''); if (v !== 'DELETE') return;
-  try { await A('delete_forever', { id: t.id }); if (S.sel === t.id) { S.sel = null; S.note = null; renderDoc(); } await refresh(); } catch (e) { toast(e.message); }
+  try { await A('delete_forever', { id: t.id }); if (S.sel === t.id) closeNote(); await refresh(); } catch (e) { oops(e); }
 }
 export async function emptyTrash() {
   const v = await ask(tr('Empty the trash? This cannot be undone. Type DELETE'), ''); if (v !== 'DELETE') return;
-  try { const r = await A('empty_trash'); S.sel = null; S.note = null; renderDoc(); await refresh(); toast(tr('Deleted {n} item(s) for good.', { n: r.count })); } catch (e) { toast(e.message); }
+  try { const r = await A('empty_trash'); await refresh(); toast(tr('Deleted {n} item(s) for good.', { n: r.count })); } catch (e) { oops(e); }
 }
 export function moveMenu(x, y, item) {
-  const dests = [[tr('Top level'), null, 0], ...flat(S.tree, 1, []).map(([f, d]) => [f.name, f.id, d])];
-  setTimeout(() => menu(x, y, dests.map(([name, id, d]) => ['  '.repeat(d) + name, async () => { try { await A('move_item', { id: item.id, parent: id }); await refresh(); } catch (e) { toast(e.message); } }])), 0);
+  const dests = [[tr('Top level'), null, 0], ...flat(S.tree, 1, [], item.id).map(([f, d]) => [f.name, f.id, d])];
+  setTimeout(() => menu(x, y, dests.map(([name, id, d]) => ['  '.repeat(d) + name, async () => { try { await A('move_item', { id: item.id, parent: id }); await refresh(); } catch (e) { oops(e); } }])), 0);
 }
-export async function newItem(kind, parent) {
+export const newItem = attempt(async (kind, parent) => {
   const tpls = kind === 'note' ? templates() : [];
   let pick = null;
   if (tpls.length) {
@@ -98,9 +102,10 @@ export async function newItem(kind, parent) {
     pick ? h('label', { class: 'tplrow' }, tr('Template'), ' ', pick) : null);
   if (!r0) return; const name = r0.v;
   let body = '';
-  if (pick && pick.value) { try { body = fillTemplate((await A('get_note', { id: pick.value })).body, name || tr('Untitled')); } catch (e) { toast(e.message); } }
+  if (pick && pick.value) { try { body = fillTemplate((await A('get_note', { id: pick.value })).body, name || tr('Untitled')); } catch (e) { oops(e); } }
   const r = await A(kind === 'note' ? 'create_note' : 'create_folder', kind === 'note' ? { title: name || tr('Untitled'), parent, body } : { name: name || tr('Untitled'), parent });
   if (parent) S.open.add(parent);
   await refresh(); if (kind === 'note') await openNote(r.id);
-}
-export async function refresh() { await loadTree(); await renderTree(); }
+});
+/* The list and the open note, as stored now. */
+export async function refresh() { await loadTree(); await reloadNote(); await renderTree(); }

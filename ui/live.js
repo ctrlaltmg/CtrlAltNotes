@@ -52,6 +52,31 @@ function caretOffset(el, src, x, y) {
   return null;
 }
 
+/* Where the caret's line is on the screen. A field cannot say where its caret is, so an unseen
+ * copy holds the text up to there, and its height tells. */
+function caretLine(ta) {
+  const twin = /** @type {HTMLTextAreaElement} */ (ta.cloneNode()); twin.classList.add('twin');
+  // up to the end of the caret's word, which wraps as a whole
+  twin.value = ta.value.slice(0, ta.selectionEnd) + (/^\S*/.exec(ta.value.slice(ta.selectionEnd, ta.selectionEnd + 80)) || [''])[0];
+  twin.style.width = ta.offsetWidth + 'px'; twin.style.height = '0'; ta.before(twin);
+  const css = getComputedStyle(twin); const line = parseFloat(css.lineHeight);
+  const down = twin.scrollHeight - parseFloat(css.paddingBottom) - line; twin.remove();
+  return { at: ta.getBoundingClientRect().top + down - ta.scrollTop, line };
+}
+/* Scroll so the line with the caret is in sight, or at the height `y` on the screen (where the
+ * finger was: a block's Markdown is often much longer than its formatted text). */
+export function showCaret(ta, y) {
+  const page = ta.closest('.doc'); if (!page) return;
+  const { at, line } = caretLine(ta);
+  const scroller = ta.classList.contains('ed') ? ta : page;       // the plain editor scrolls itself
+  const view = scroller.getBoundingClientRect(); const room = scroller === ta ? 0 : 8;
+  const want = Math.max(view.top + room, Math.min(y === undefined ? at : y - line / 2, view.bottom - line - room));
+  scroller.scrollTop += at - want;
+  if (scroller === page) return;
+  // a very low screen (a phone on its side): the page scrolls too
+  const low = want + line + 8 - page.getBoundingClientRect().bottom; if (low > 0) page.scrollTop += low;
+}
+
 const TASK = /^(\s*(?:[-*+]|\d{1,9}[.)])\s+\[)([ xX])(\])/;
 
 /* The editor. `render(markdown)` formats one block; `changed(body)` is told the whole note after
@@ -61,13 +86,16 @@ const TASK = /^(\s*(?:[-*+]|\d{1,9}[.)])\s+\[)([ xX])(\])/;
 export function liveEditor(body, render, changed, setup) {
   let doc = splitBlocks(body);
   /** @type {{ i: number, ta: HTMLTextAreaElement, was: string[] } | null} */ let editing = null;
-  /** @type {{ j: number, off: number | null, t: number } | null} */ let tap = null;
+  /** @type {{ j: number, off: number | null, y: number, t: number } | null} */ let tap = null;
   let caret = -1;                 // where the caret was in the whole note when editing last stopped
   const box = h('div', { class: 'md lp', id: 'preview' });
   // an empty note says where to start (the space after the last block is tapped to write)
-  const tail = h('div', { class: 'lptail', 'aria-hidden': 'true', 'data-hint': tr('Write in Markdown…') });
+  const tail = h('div', { class: 'lptail', role: 'button', tabindex: '0', 'aria-label': tr('Write in Markdown…'), 'data-hint': tr('Write in Markdown…') });
+  tail.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); editEnd(); } });
   const text = (i) => doc.blocks[i].lines.join('\n');
-  const grow = (ta) => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+  const grow = (ta) => still(() => { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; });
+  // while a long block is measured or swapped the page is short for a moment: keep it where it was
+  const still = (fn) => { const page = box.parentElement?.closest('.doc'); const top = page?.scrollTop; fn(); if (page && top !== undefined) page.scrollTop = top; };
 
   const view = (i) => {
     const el = h('div', { class: 'lpb', tabindex: '0' });
@@ -80,19 +108,19 @@ export function liveEditor(body, render, changed, setup) {
   };
   const paint = () => { clear(box); doc.blocks.forEach((_, i) => box.append(view(i))); box.append(tail); };
 
-  function edit(i, off) {
+  function edit(i, off, y) {
     i = finish(i);
     if (i < 0 || i >= doc.blocks.length) return;
     const ta = /** @type {HTMLTextAreaElement} */ (h('textarea', { class: 'lped', rows: '1', 'aria-label': tr('Markdown'), spellcheck: 'true', placeholder: tr('Write in Markdown…') }));
     ta.value = text(i);
     if (/^ {0,3}(`{3,}|~{3,})|^ {4}/.test(ta.value)) ta.classList.add('code');      // code is edited in a code font
     editing = { i, ta, was: doc.blocks.map((b) => b.lines.join('\n')) };
-    box.children[i].replaceWith(ta); grow(ta);
+    still(() => { box.children[i].replaceWith(ta); grow(ta); });
     ta.addEventListener('input', () => { if (!editing || editing.ta !== ta) return; doc.blocks[editing.i].lines = ta.value.split('\n'); grow(ta); changed(joinBlocks(doc)); });
     ta.addEventListener('blur', () => { if (editing && editing.ta === ta) finish(); });
     setup(ta);
     const p = off == null ? ta.value.length : Math.min(off, ta.value.length);
-    ta.focus({ preventScroll: true }); ta.setSelectionRange(p, p);
+    ta.focus({ preventScroll: true }); ta.setSelectionRange(p, p); showCaret(ta, y);
   }
   /* The block being edited is formatted again; it may now be several blocks, or none. Only the
    * blocks that changed are drawn again, so a tap on another block still finds it. Returns
@@ -102,6 +130,8 @@ export function liveEditor(body, render, changed, setup) {
     const { i, ta, was } = editing; editing = null;
     doc.blocks[i].lines = ta.value.split('\n');
     caret = startOf(i) + ta.selectionEnd;
+    // a long block is much shorter once formatted: the place being written stays where it is
+    const page = ta.closest('.doc'); const place = page && ta.offsetHeight > page.clientHeight / 2 ? caretLine(ta).at : null;
     doc = splitBlocks(joinBlocks(doc));
     const now = doc.blocks.map((b) => b.lines.join('\n'));
     let p = 0; while (p < i && p < now.length && was[p] === now[p]) p++;
@@ -109,6 +139,10 @@ export function liveEditor(body, render, changed, setup) {
     const anchor = box.children[was.length - q];
     [...box.children].slice(p, was.length - q).forEach((k) => k.remove());
     for (let j = p; j < now.length - q; j++) box.insertBefore(view(j), anchor);
+    const here = place === null ? null : blockAt(caret);
+    if (page && here && place !== null) {
+      const r = box.children[here.j].getBoundingClientRect(); page.scrollTop += r.top + r.height * here.off / Math.max(1, text(here.j).length) - place;
+    }
     const moved = (j) => (j >= was.length - q ? j + now.length - was.length : j >= p ? -1 : j);
     if (tap) { tap.j = moved(tap.j); if (tap.j < 0) tap = null; }
     return track < 0 ? track : moved(track);
@@ -150,7 +184,7 @@ export function liveEditor(body, render, changed, setup) {
     const el = t.closest('.lpb');
     if (!el || t.closest('a,button,input,label,summary,audio,video,figure.ink.edit')) return;   // a drawing opens to draw in
     const j = [...box.children].indexOf(el);
-    tap = { j, off: caretOffset(el, text(j), e.clientX, e.clientY), t: Date.now() };
+    tap = { j, off: caretOffset(el, text(j), e.clientX, e.clientY), y: e.clientY, t: Date.now() };
   });
   box.addEventListener('pointercancel', () => { tap = null; });     // a scroll, not a tap
   box.addEventListener('click', (e) => {
@@ -169,7 +203,7 @@ export function liveEditor(body, render, changed, setup) {
     if (!box.isConnected) { document.removeEventListener('click', onClick, true); return; }
     const x = tap; tap = null;
     // at once, inside the tap: iOS shows the keyboard only for a field focused by the user's tap
-    if (x && Date.now() - x.t < 1500 && !(editing && editing.i === x.j)) edit(x.j, x.off);
+    if (x && Date.now() - x.t < 1500 && !(editing && editing.i === x.j)) edit(x.j, x.off, x.y);
   };
   document.addEventListener('click', onClick, true);
 
@@ -183,7 +217,7 @@ export function liveEditor(body, render, changed, setup) {
     update: (fn) => {
       finish();
       const v = fn(joinBlocks(doc)); if (v == null) return;
-      doc = splitBlocks(v); caret = -1; tap = null; paint(); changed(v);
+      doc = splitBlocks(v); caret = -1; tap = null; still(paint); changed(v);
     },
     // the toolbar: the block being edited, or the one where editing last stopped (a picker or
     // the keyboard's Done button ended it), or the end of the note

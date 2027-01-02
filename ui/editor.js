@@ -2,19 +2,79 @@
 /* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* CtrlAltNotes UI: the editor, toolbar, preview, saving, titles and [[links]]. */
 import { attachFiles, closeLockedNote, loadAttachment, lockPanel, saveAttachment } from './attachments.js';
-import { A, S, clear, h, toast } from './core.js';
+import { A, S, clear, h, oops, toast } from './core.js';
 import { tr } from './i18n.js';
 import { dialog, itemMenu, newItem, refresh, restoreItem } from './menus.js';
 import { loadTree } from './screens.js';
 import { drawingView, newBlock, openDrawing } from './draw.js';
-import { liveEditor } from './live.js';
+import { liveEditor, showCaret } from './live.js';
 import { renderTree, setNav, setSide, svgIcon } from './sidebar.js';
 
 /* ---------- editor ---------- */
+/* A note as stored, for the editor. `base` is the text it starts from: a save sends it along, so
+ * an edit that a sync brought in meanwhile is combined with it, never overwritten. */
+export async function readNote(id) { const n = await A('get_note', { id }); n.base = n.body; n.baseTitle = n.title; return n; }
+/* The stored note, once everything typed is saved (typing may go on while it is read). null: the
+ * text could not be saved, or the vault was locked. */
+async function settled(id) {
+  for (;;) {
+    const seen = edits;
+    if (!(await flush())) return null;
+    const n = await readNote(id);
+    if (S.view !== 'main') return null;
+    if (edits === seen) return n;
+  }
+}
+let opening = 0;
 export async function openNote(id) {
-  await flush();
-  S.sel = id; S.note = await A('get_note', { id }); S.preview = false; setNav(false);
-  renderDoc(); renderTree();
+  const mine = ++opening;
+  let n; try { n = await settled(id); } catch (e) { oops(e); return; }
+  if (mine !== opening) return;                       // another note was chosen meanwhile
+  if (!n) {
+    if (!S.dirty || S.view !== 'main' || document.querySelector('.ov')) return;
+    // never a trap: a note that can no longer be saved (locked on another device) can be left on purpose
+    const d = await dialog(tr('This note could not be saved'), [], tr('Keep it open'), h('div', { class: 'hint' }, tr('Your last changes are not stored yet. The app keeps trying while the note is open.')), [[tr('Discard changes'), 'drop']]);
+    if (d?.alt !== 'drop' || mine !== opening) return;
+    clearTimeout(S.timer); S.dirty = false; if (S.note) S.note.trashed = true;       // nothing more is written to it
+    return openNote(id);
+  }
+  S.sel = id; S.note = n; S.preview = false; setNav(false);
+  renderDoc(true); renderTree();
+}
+/* Before something that closes the note or the vault: true when nothing typed would be lost. */
+export async function allSaved() {
+  if (await flush()) return true;
+  if (S.view === 'main') toast(tr('Your last changes could not be saved, so nothing was done. Try again in a moment.'));
+  return false;
+}
+export function closeNote() { S.sel = null; S.note = null; renderDoc(); }
+/* Show the open note as it is stored now (after a sync, a menu action, a restore). The caret stays
+ * where it was; a paragraph being written on a phone is finished first. */
+let stale = false;
+const writingBlock = () => !!document.querySelector('textarea.lped:focus,input.title:focus');
+export async function reloadNote() {
+  if (!S.note) return;
+  if (writingBlock()) { stale = true; return; }
+  stale = false;
+  if (!(await flush()) || !S.note) return;
+  const id = S.note.id, mine = opening; let n;
+  try { n = await settled(id); }
+  catch (e) {
+    // gone for good; a drawing still being drawn keeps it open, and saving it brings the note back
+    if (e.code !== 'locked' && S.note?.id === id && !S.draft) closeNote();
+    return;
+  }
+  if (!n || mine !== opening || S.note?.id !== id) return;
+  // a drawing in progress keeps its editor, so that saving it can bring the note back
+  if (writingBlock() || (S.draft && (n.trashed || (n.locked && !n.open)))) { stale = true; return; }
+  const same = ['title', 'body', 'pinned', 'favorite', 'archived', 'trashed', 'locked', 'open'].every((k) => S.note[k] === n[k]);
+  Object.assign(S.note, n); if (!same) renderDoc();      // the same object: an open drawing still knows its note
+}
+document.addEventListener('blur', () => setTimeout(() => { if (stale && S.view === 'main') reloadNote(); }, 400), true);
+/* Where the caret at `pos` in `a` belongs in `b`, the same text changed somewhere. */
+export function carry(a, b, pos) {
+  let p = 0; while (p < pos && a[p] === b[p]) p++;
+  return p === pos ? pos : Math.max(p, b.length - (a.length - pos));
 }
 export function setStatus(t, ok, why) {
   const s = document.getElementById('status'); if (!s) return;
@@ -24,8 +84,26 @@ export function setStatus(t, ok, why) {
 /* Toolbar actions edit the Markdown source in the textarea (works on the selection). */
 export function edit(ta, fn) {
   const s = ta.selectionStart, e = ta.selectionEnd, v = ta.value;
-  const r = fn(v, s, e); ta.value = r.value; ta.focus(); ta.setSelectionRange(r.start, r.end);
-  ta.dispatchEvent(new Event('input', { bubbles: true }));
+  const top = ta.scrollTop; const r = fn(v, s, e);
+  ta.focus({ preventScroll: true });
+  // only the part that differs is replaced, the way typing does it: undo then takes it back
+  // (setting the field's value would throw the undo history away)
+  let a = 0; while (a < v.length && a < r.value.length && v[a] === r.value[a]) a++;
+  let z = 0; while (z < v.length - a && z < r.value.length - a && v[v.length - 1 - z] === r.value[r.value.length - 1 - z]) z++;
+  const add = r.value.slice(a, r.value.length - z);
+  if (v !== r.value) {
+    ta.setSelectionRange(a, v.length - z);
+    // the browser reports every line as an input of its own: the editor hears of the change once.
+    // Hundreds of lines take it seconds, so those are set at once, without undo
+    const hush = (ev) => ev.stopImmediatePropagation();
+    document.addEventListener('input', hush, true);
+    try { if (add.split('\n').length <= 300) document.execCommand(add ? 'insertText' : 'delete', false, add); }
+    finally { document.removeEventListener('input', hush, true); }
+    if (ta.value !== r.value) ta.value = r.value;
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  ta.setSelectionRange(r.start, r.end); ta.scrollTop = top;
+  if (!r.value.slice(r.start, r.end).includes('\n')) showCaret(ta);       // several lines selected: the view stays
 }
 export const wrap = (before, after, ph) => (v, s, e) => {
   const sel = v.slice(s, e) || ph;
@@ -33,8 +111,9 @@ export const wrap = (before, after, ph) => (v, s, e) => {
     return { value: v.slice(0, s - before.length) + sel + v.slice(e + after.length), start: s - before.length, end: e - before.length };
   return { value: v.slice(0, s) + before + sel + after + v.slice(e), start: s + before.length, end: s + before.length + sel.length };
 };
+const lineStart = (v, s) => (s ? v.lastIndexOf('\n', s - 1) + 1 : 0);     // lastIndexOf reads -1 as 0
 export const prefixLines = (prefix, numbered) => (v, s, e) => {
-  const a = v.lastIndexOf('\n', s - 1) + 1; let z = v.indexOf('\n', e); if (z < 0) z = v.length;
+  const a = lineStart(v, s); let z = v.indexOf('\n', e); if (z < 0) z = v.length;
   const lines = v.slice(a, z).split('\n'); let n = 0;
   const has = lines.every((l) => (numbered ? /^\d+\.\s/.test(l) : l.startsWith(prefix)));
   const out = lines.map((l) => (has ? (numbered ? l.replace(/^\d+\.\s/, '') : l.slice(prefix.length)) : (numbered ? (++n) + '. ' + l : prefix + l))).join('\n');
@@ -45,7 +124,7 @@ export const insertAt = (text) => (v, s, e) => ({ value: v.slice(0, s) + text + 
 export const link = (v, s, e) => { const sel = v.slice(s, e) || tr('link text'); const t = '[' + sel + '](https://)'; return { value: v.slice(0, s) + t + v.slice(e), start: s + sel.length + 3, end: s + sel.length + 11 }; };
 /* Indent or outdent the selected lines by two spaces (lists nest this way): phones have no Tab key. */
 export const indent = (out) => (v, s, e) => {
-  const a = v.lastIndexOf('\n', s - 1) + 1; let z = v.indexOf('\n', e); if (z < 0) z = v.length;
+  const a = lineStart(v, s); let z = v.indexOf('\n', e); if (z < 0) z = v.length;
   const lines = v.slice(a, z).split('\n');
   const done = lines.map((l) => (out ? l.replace(/^( {1,2}|\t)/, '') : '  ' + l)).join('\n');
   const first = out ? (lines[0].match(/^( {1,2}|\t)/) || [''])[0].length : -2;
@@ -100,20 +179,38 @@ export const MD_OPTS = {
   wikilink: (title, label) => h('a', { href: '#', class: 'wikilink' + (titleKnown(title) ? '' : ' missing'), title: titleKnown(title) ? tr('Open “{title}”', { title }) : tr('Create “{title}”', { title }), onclick: (e) => { e.preventDefault(); followLink(title); } }, label),
 };
 /** @type {((id: string) => void) | null} */ let drawOpen = null;
-export function renderDoc() {
-  const doc = document.getElementById('doc'); if (!doc) return; clear(doc);
-  drawOpen = null;
+/* The editor on screen: the note it edits, its text, a way to change it, and the field to type in. */
+/** @type {{ id: string, body: () => string, change: (fn: (md: string) => string | null) => void, current: () => HTMLTextAreaElement, aside: (make: (before: string) => string) => void } | null} */
+let ed = null;
+document.addEventListener('wiped', () => { ed = null; drawOpen = null; stale = false; known = new Set(); knownFor = null; });      // no note text stays in memory after a lock
+/* Put text where the person is writing in note `id` (a file that is ready); false if it is not open to edit. */
+export function insertInto(id, make) {
+  if (!ed || ed.id !== id) return false;
+  const at = document.activeElement;
+  // the person is in a dialog, the search or the title by now: the keyboard stays there, or the
+  // rest of a password would be typed into the note
+  if (document.querySelector('.ov') || at?.matches('input,select,textarea:not(.ed,.lped)')) { ed.aside(make); return true; }
+  const ta = ed.current(); edit(ta, insertAt(make(ta.value.slice(0, ta.selectionStart)))); return true;
+}
+/* `opened`: the note was just opened, so a computer puts the caret in it. Otherwise the caret and
+ * the scroll position stay as they were, and nothing takes the keyboard from a dialog. */
+export function renderDoc(opened) {
+  const doc = document.getElementById('doc'); if (!doc) return;
+  const old = /** @type {HTMLTextAreaElement | null} */ (doc.querySelector('textarea.ed'));
+  const was = !opened && old && ed && S.note && ed.id === S.note.id
+    ? { text: old.value, s: old.selectionStart, e: old.selectionEnd, top: old.scrollTop, focus: document.activeElement === old } : null;
+  const top = opened ? 0 : doc.scrollTop;
+  clear(doc); drawOpen = null; ed = null;
   const t = document.getElementById('toggle'); if (t) t.textContent = S.preview ? tr('Edit') : tr('Preview');
   if (!S.note) {
-    // a phone has no visible sidebar, so the empty screen offers the two ways forward itself
-    doc.append(S.mobile
-      ? h('div', { class: 'empty phone-empty' }, h('p', {}, tr('Select or create a note.')),
-        h('button', { type: 'button', class: 'go', onclick: () => newItem('note', null) }, tr('New note')),
-        h('button', { type: 'button', class: 'alt', onclick: () => setNav(true) }, tr('Show all notes')))
-      : h('div', { class: 'empty' }, tr('Select or create a note.')));
+    // the empty screen offers the way forward itself (a phone does not even show the list)
+    doc.append(h('div', { class: 'empty blank' }, h('p', {}, tr('Select or create a note.')),
+      h('button', { type: 'button', class: 'go', onclick: () => newItem('note', null) }, tr('New note')),
+      S.mobile ? h('button', { type: 'button', class: 'alt', onclick: () => setNav(true) }, tr('Show all notes')) : null));
     setStatus(''); return;
   }
   const n = S.note, live = S.set.live_preview;
+  const inline = live && S.mobile;                // phones: the note stays formatted and is edited in place
   const sealed = n.locked && !n.open, ro = S.preview || n.trashed || sealed;
   const title = h('input', { class: 'title', value: n.title, 'aria-label': tr('Title'), placeholder: tr('Untitled'), readonly: ro ? '' : null });
   title.addEventListener('input', () => { S.note.title = title.value; queueSave(); });
@@ -123,14 +220,22 @@ export function renderDoc() {
     h('span', { class: 'grow' }),
     n.locked && n.open ? h('button', { type: 'button', onclick: closeLockedNote }, tr('Lock again')) : null,
     n.trashed ? null : h('button', { type: 'button', 'aria-label': tr('Note actions'), title: tr('More'), onclick: (e) => { e.stopPropagation(); itemMenu(e.clientX, e.clientY, n, 'note'); } }, '⋯'));
-  const page = h('div', { class: 'page' + (live && !ro && !S.mobile ? ' wide' : '') }, nbar, title);
+  const page = h('div', { class: 'page' + (live && !ro && !S.mobile ? ' wide' : '') + (ro || inline ? '' : ' fit') }, nbar, title);
   if (n.trashed) page.prepend(h('div', { class: 'banner' }, tr('This note is in the trash.'), ' ', h('button', { type: 'button', onclick: () => restoreItem(n.id) }, tr('Restore'))));
   if (sealed) { page.append(lockPanel(n)); doc.append(page); setStatus(''); return; }
   const md = h('div', { class: 'md', id: 'preview', 'aria-label': tr('Preview') });
+  let ta = null; let lp = null;
+  // beside the editor, the preview scrolls on its own and follows the editor, until it is scrolled itself
+  // (scrolling the editor by hand makes it follow again)
+  let led = 0;
+  const following = () => Math.abs(md.scrollTop - led) < 2;
+  const lead = () => { md.scrollTop = ta.scrollTop / Math.max(1, ta.scrollHeight - ta.clientHeight) * (md.scrollHeight - md.clientHeight); led = md.scrollTop; };
   const paint = () => {
+    const at = md.scrollTop; const follow = following();
     clear(md);
     try { md.append(window.renderMarkdown(S.note.body, MD_OPTS)); }
     catch (_) { md.append(h('p', { class: 'muted' }, tr('This note could not be previewed.'))); }   // never break the editor
+    if (ta && follow) lead(); else md.scrollTop = at;
   };
   const links = h('div', { class: 'blinks', 'aria-label': tr('Linked from') });
   if (!n.trashed) A('backlinks', { id: n.id }).then((bl) => {
@@ -141,8 +246,14 @@ export function renderDoc() {
 
   // phones: the note stays formatted and the block being edited shows its Markdown (live
   // preview); computers: the Markdown editor with the formatted note beside it, or alone
-  const inline = live && S.mobile;
+
   const keys = (ta) => {
+    // browsers keep the caret in sight while typing, but not after a button, an undo or a long paste
+    ta.addEventListener('input', (e) => {
+      if (!e.inputType) return;                                  // the app's own change, which looks after the view
+      const typed = /^(delete|insertLineBreak)/.test(e.inputType) || (/^insert(Text|CompositionText)$/.test(e.inputType) && e.data != null && e.data.length <= 20);
+      if (!typed || (S.mobile && ta.value.length < 60000)) showCaret(ta);
+    });
     ta.addEventListener('keydown', (e) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const tool = TOOLS().find((x) => x && x[3] === e.key.toLowerCase());
@@ -150,21 +261,35 @@ export function renderDoc() {
     });
     ta.addEventListener('paste', (e) => {           // pasting a screenshot attaches it (metadata removed)
       const files = [...(e.clipboardData?.files || [])];
-      if (files.length && !n.locked) { e.preventDefault(); attachFiles(files, ta); }
+      if (files.length && !n.locked) { e.preventDefault(); attachFiles(files); }
     });
   };
-  let ta = null; let lp = null;
   /* Drawings: the note's text is changed where it is being edited (the phone's blocks or the
    * Markdown field), so saving and the preview follow as after typing. */
   const body = () => (lp ? lp.body() : ta.value);
   const change = (fn) => {
-    if (S.note !== n) return;                             // another note is open now
     if (lp) { lp.update(fn); return; }
     const v = fn(ta.value); if (v == null) return;
-    ta.value = v; ta.dispatchEvent(new Event('input', { bubbles: true })); paint();
+    // the caret and the view stay where they were
+    const old = ta.value, s = ta.selectionStart, e = ta.selectionEnd, top = ta.scrollTop;
+    ta.value = v; ta.setSelectionRange(carry(old, v, s), carry(old, v, e)); ta.scrollTop = top;
+    ta.dispatchEvent(new Event('input', { bubbles: true })); paint();
+  };
+  /* Adds text where the caret was left (phones: at the end) without taking the keyboard. */
+  let left = -1;                                    // a browser may forget the caret of a field without the keyboard
+  ta?.addEventListener('blur', () => { left = ta.selectionEnd; });
+  ta?.addEventListener('focus', () => { left = -1; });
+  const aside = (make) => {
+    const i = lp ? body().length : Math.min(left < 0 ? ta.selectionEnd : left, ta.value.length);
+    const add = make(body().slice(0, i));
+    change((md) => md.slice(0, i) + add + md.slice(i));
+    if (!lp) { left = i + add.length; ta.setSelectionRange(left, left); }          // the next file goes after this one
   };
   const ink = window.CANInk;
-  const drawSave = (id) => (code, text) => change((md) => ink.replace(md, id, code, text));
+  // the note may be drawn again while a drawing is open (a sync): write to the editor on screen
+  const inNote = (fn) => { if (!ed || S.note?.id !== n.id) return false; ed.change(fn); return true; };
+  // the drawing's block was removed on another device meanwhile: it is added again at the end
+  const drawSave = (id) => (code, text) => inNote((md) => ink.replace(md, id, code, text) ?? (code == null ? null : md.replace(/\n*$/, '\n\n') + ink.fence(code) + (text ? '\n\n' + text : '') + '\n'));
   drawOpen = (id) => { const code = ink.find(body(), id); if (code != null) openDrawing(code, drawSave(id), false); };
   if (inline) lp = liveEditor(n.body, (src) => window.renderMarkdown(src, MD_OPTS), (body) => { S.note.body = body; queueSave(); }, keys);
   else {
@@ -175,12 +300,19 @@ export function renderDoc() {
       if (!live) return;
       clearTimeout(timer);
       const ch = e.data || '';
-      if (e.inputType === 'insertLineBreak' || /[\s*_`~=+\])>#|$-]/.test(ch)) paint();   // a space, newline or closing mark renders at once
+      // a space, newline or closing mark renders at once; a very long note only in a pause, or typing would lag
+      if (ta.value.length > 60000) timer = setTimeout(paint, 400);
+      else if (e.inputType === 'insertLineBreak' || /[\s*_`~=+\])>#|$-]/.test(ch)) paint();
       else timer = setTimeout(paint, 250);
     });
+    if (live) {
+      ta.addEventListener('scroll', () => { if (following()) lead(); }, { passive: true });
+      for (const by of ['wheel', 'touchmove']) ta.addEventListener(by, () => { led = md.scrollTop; }, { passive: true });
+    }
     keys(ta);
   }
   const cur = () => (lp ? lp.current() : ta);
+  ed = { id: n.id, body, change, current: cur, aside };
   const addDrawing = () => {
     const b = newBlock(); const id = (/^v1 \d+ \d+ ([0-9a-f]{8})/m.exec(b) || [])[1];
     const ta0 = cur(); const prev = body();
@@ -193,15 +325,20 @@ export function renderDoc() {
       const t = sep + b + tail;
       return { value: before + t + rest, start: at + t.length, end: at + t.length };
     });
-    const inserted = body();
+    let left = body();                                     // the note as this drawing last left it
     /** @type {HTMLElement | null} */ (document.activeElement)?.blur();      // the phone's keyboard goes away
     const save = drawSave(id);
     const code = ink.find(body(), id);
     // closed while still empty: the note goes back to what it was
-    if (code != null) openDrawing(code, (c, text) => { if (c == null && !text && body() === inserted) change(() => prev); else save(c, text); }, true);
+    if (code != null) openDrawing(code, (c, text) => {
+      const alone = ed?.body() === left;                     // nothing else changed the note since
+      const ok = c == null && !text && alone ? inNote(() => prev) : save(c, text);
+      if (alone && ed) left = ed.body();
+      return ok;
+    }, true);
   };
   const fileIn = h('input', { type: 'file', multiple: true, hidden: true, 'aria-label': tr('Choose files to attach') });
-  fileIn.addEventListener('change', () => { sheet(false); attachFiles([...fileIn.files], cur); fileIn.value = ''; });
+  fileIn.addEventListener('change', () => { sheet(false); attachFiles([...fileIn.files]); fileIn.value = ''; });
   fileIn.addEventListener('cancel', () => sheet(false));
   const btn = (icon, name, fn) => h('button', { type: 'button', title: name, 'aria-label': name, onmousedown: (e) => e.preventDefault(), onclick: fn }, icon());
   // phones: drawing comes first on the bar, as with Apple's Notes
@@ -216,18 +353,63 @@ export function renderDoc() {
   else if (live) { paint(); page.append(h('div', { class: 'split' }, ta, md)); } else page.append(ta);
   page.append(links);
   doc.append(page);
-  if (ta) setTimeout(() => ta.focus(), 0);
+  doc.scrollTop = top;
+  if (ta && was) {
+    ta.setSelectionRange(carry(was.text, ta.value, was.s), carry(was.text, ta.value, was.e)); ta.scrollTop = was.top;
+    if (was.focus) { ta.focus({ preventScroll: true }); showCaret(ta); }
+  } else if (ta && opened && !S.mobile) setTimeout(() => { if (!document.querySelector('.ov')) ta.focus(); }, 0);
 }
 /* Phones: a file picker the app opens is not "leaving the app" (see Lock when leaving the app). */
 export function sheet(open) { if (S.mobile) A('system_sheet', { open }).catch(() => {}); }
-export function togglePreview() { S.preview = !S.preview; renderDoc(); }
-export function queueSave() { S.dirty = true; S.lastEdit = Date.now(); setStatus(tr('Editing…')); clearTimeout(S.timer); S.timer = setTimeout(flush, 700); }
+export function togglePreview() {
+  if (S.mobile && S.set.live_preview) return;             // always formatted there: no button to come back with
+  S.preview = !S.preview; renderDoc(true);
+}
+let edits = 0;
+export function queueSave() { edits++; S.dirty = true; S.lastEdit = Date.now(); setStatus(tr('Editing…')); clearTimeout(S.timer); S.timer = setTimeout(flush, 700); }
+/* Save what was typed or drawn. One save at a time; true when nothing is left unsaved. After a
+ * failure the note stays open and the save is tried again. */
+/** @type {Promise<boolean> | null} */ let saving = null;
 export async function flush() {
-  clearTimeout(S.timer); if (!S.dirty || !S.note) return; S.dirty = false;
-  const { id, title, body } = S.note;
-  if (S.note.trashed || (S.note.locked && !S.note.open)) return;
-  try { await A('update_note', { id, title, body }); setStatus(tr('Saved · encrypted'), true); await loadTree(); renderTree(); }
-  catch (e) { S.dirty = true; if (e.code !== 'locked') setStatus(tr('Could not save')); }
+  if (S.draft) S.draft();
+  while (saving) await saving;
+  clearTimeout(S.timer);
+  if (!S.dirty || !S.note) return true;
+  saving = save(S.note);
+  try { return await saving; } finally { saving = null; }
+}
+async function save(n) {
+  S.dirty = false;
+  if (n.trashed || (n.locked && !n.open)) return true;
+  const { body, title } = n; let r;
+  try {
+    try { r = await sendNote(n, body, title); }
+    catch (e) { if (!(await bringBack(n, body, e))) throw e; r = await sendNote(n, body, title); }
+  } catch (e) {
+    if (e.code !== 'locked' && S.note === n) { S.dirty = true; S.timer = setTimeout(flush, 5000); setStatus(tr('Could not save'), false, e.message); }
+    return false;
+  }
+  n.base = body; n.baseTitle = title;
+  if (!S.dirty) setStatus(tr('Saved · encrypted'), true);
+  if (r.merged && S.note === n) setTimeout(reloadNote, 0);         // another device's edit is in it now: show it
+  try { await loadTree(); renderTree(); } catch (_) { /* the list is refreshed by the next save */ }
+  return true;
+}
+/* A title is one line of at most 200 characters; the field also takes longer ones and tabs. */
+const storedTitle = (t) => [...String(t).replace(/[\u0000-\u001f\u007f]+/g, ' ')].slice(0, 200).join('');
+// (an undefined argument is not sent: the title goes along only when it was changed here)
+const sendNote = (n, body, title) => A('update_note', { id: n.id, body, base: n.base, title: title === n.baseTitle ? undefined : storedTitle(title), base_title: storedTitle(n.baseTitle) });
+/* Deleted on another device while it was being written here: what is being written wins. */
+async function bringBack(n, body, e) {
+  if (e.code === 'locked') return false;
+  let now = null;
+  // a note that has a password of its own never comes back without it
+  try { now = await A('get_note', { id: n.id }); if (now.locked) n.guarded = true; } catch (x) { if (x.message !== 'note not found' || n.locked || n.guarded) return false; }
+  if (now && !now.trashed) return false;
+  if (now) await A('restore_item', { id: n.id });
+  else { const id = (await A('create_note', { title: storedTitle(n.title), body })).id; if (S.sel === n.id) S.sel = id; if (ed?.id === n.id) ed.id = id; n.id = id; n.base = body; }
+  toast(tr('This note was deleted on another device. It is back, with your changes.'));
+  return true;
 }
 
 /* ---------- titles, [[links]] ---------- */
@@ -236,7 +418,11 @@ export function allEntries() {
   if (S.tree) walk(S.tree); return out;
 }
 export const tkey = (t) => String(t).trim().normalize('NFKC').toLowerCase();
-export function titleKnown(t) { const k = tkey(t); return allEntries().some((x) => tkey(x.title) === k); }
+let known = new Set(); let knownFor = null;               // the titles of S.tree, gathered once
+export function titleKnown(t) {
+  if (knownFor !== S.tree) { knownFor = S.tree; known = new Set(allEntries().map((x) => tkey(x.title))); }
+  return known.has(tkey(t));
+}
 export async function followLink(title) {
   await flush();
   try {
@@ -245,5 +431,5 @@ export async function followLink(title) {
     const ok = await dialog(tr('Create “{title}”?', { title }), [], tr('Create note'), h('div', { class: 'hint' }, tr('No note has this title yet.')));
     if (!ok) return;
     const c = await A('create_note', { title, parent: S.note ? S.note.parent : null }); await refresh(); await openNote(c.id);
-  } catch (e) { toast(e.message); }
+  } catch (e) { oops(e); }
 }
