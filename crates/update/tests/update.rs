@@ -38,6 +38,8 @@ fn versions_compare_as_releases_do() {
     assert!(is_newer("0.1.0-alpha.8", "0.1.0-alpha.7"));
     assert!(is_newer("0.1.0-alpha.10", "0.1.0-alpha.9"));
     assert!(is_newer("0.1.0", "0.1.0-alpha.9"));
+    assert!(is_newer("0.1.0-beta.1", "0.1.0-alpha.10"));
+    assert!(!is_newer("0.1.0-alpha.10", "0.1.0-beta.1"));
     assert!(is_newer("0.2.0-alpha.1", "0.1.0"));
     assert!(!is_newer("0.1.0-alpha.7", "0.1.0-alpha.7"));
     assert!(!is_newer("0.1.0-alpha.6", "0.1.0-alpha.7"));

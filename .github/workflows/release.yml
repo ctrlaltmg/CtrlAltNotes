@@ -35,7 +35,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing version tag to upload to TestFlight again (e.g. v0.1.0-alpha.7)"
+        description: "Existing version tag to upload to TestFlight again (e.g. v0.1.0-beta.1)"
         required: true
         type: string
 
@@ -293,7 +293,7 @@ jobs:
           set -euo pipefail
           ver="${GITHUB_REF_NAME#v}"
           apk=app/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
-          # A pinned, tested build-tools version, not the newest on the image: alpha.4 failed silently
+          # A pinned, tested build-tools version, not the newest on the image: a release once failed silently
           # when the image added 37.0.0. Java 21 instead of the image's default 17.
           signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           [ -x "$signer" ] || { echo "::error::build-tools 36.0.0 is not on this runner image; pick another installed version"; ls "$ANDROID_HOME/build-tools"; exit 1; }
@@ -537,7 +537,7 @@ jobs:
           ios_note="iPhone and iPad: not in this release yet (Apple only installs apps through the App Store or TestFlight)."
           if [ "$IOS_TESTFLIGHT" = true ]; then ios_note="iPhone and iPad: this version is on TestFlight; see https://ctrlaltnotes.com/#download for the invitation link."; fi
           cat > notes.md <<NOTES
-          **Alpha release: for testing, not for important notes yet.** Keep a copy of anything you write.
+          **Beta release: for testing in everyday use.** Keep a copy of anything important.
           See the [changelog](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/docs/technical/18-changelog.md) and the [known limits](https://ctrlaltnotes.com/docs/technical/known-limits).
 
           ### Files

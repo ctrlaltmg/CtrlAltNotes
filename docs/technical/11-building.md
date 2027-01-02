@@ -185,4 +185,4 @@ gh attestation verify CtrlAltNotes_*.dmg -R ctrlaltmg/ctrlaltnotes      # built 
   with a different key would not install over your app.
 
 The Windows build is an NSIS installer only: the MSI format can't carry a pre-release version such as
-`-alpha.1`.
+`-beta.1`.

@@ -56,8 +56,9 @@ fn every_release_has_a_fixture() {
         .iter()
         .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
-    for r in ["0.1.0-alpha.1", "0.1.0-alpha.2", "0.1.0-alpha.3"] {
-        assert!(have.iter().any(|h| h == r), "missing fixture for {r}");
+    for n in 1..=7 {
+        let r = format!("0.1.0-alpha.{n}");
+        assert!(have.contains(&r), "missing fixture for {r}");
     }
 }
 

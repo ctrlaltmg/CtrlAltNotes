@@ -536,7 +536,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlaltnotes-core"
-version = "0.1.0-alpha.7"
+version = "0.1.0-beta.1"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlaltnotes-desktop"
-version = "0.1.0-alpha.7"
+version = "0.1.0-beta.1"
 dependencies = [
  "ctrlaltnotes-core",
  "ctrlaltnotes-service",
@@ -573,7 +573,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlaltnotes-service"
-version = "0.1.0-alpha.7"
+version = "0.1.0-beta.1"
 dependencies = [
  "ctrlaltnotes-core",
  "rustix",
@@ -584,7 +584,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlaltnotes-test-host"
-version = "0.1.0-alpha.7"
+version = "0.1.0-beta.1"
 dependencies = [
  "ctrlaltnotes-core",
  "ctrlaltnotes-service",
@@ -594,7 +594,7 @@ dependencies = [
 
 [[package]]
 name = "ctrlaltnotes-update"
-version = "0.1.0-alpha.7"
+version = "0.1.0-beta.1"
 dependencies = [
  "base64 0.23.1",
  "minisign-verify",

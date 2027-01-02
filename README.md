@@ -23,7 +23,7 @@ No account. No servers. No tracking. Only you can read your notes.</p>
 
 <p align="center"><img src="docs/media/live-preview.gif" alt="Writing a note with the side-by-side live preview" width="760"></p>
 
-> **Alpha (0.1.0-alpha.7).** Good for trying out, not yet for notes you cannot afford to lose; keep a copy of anything important. Not independently audited yet; see [Security](#security).
+> **Beta (0.1.0-beta.1).** For testing in everyday use: keep a copy of anything important. Not independently audited yet; see [Security](#security).
 
 ## Why CtrlAltNotes
 
@@ -45,6 +45,7 @@ No account. No servers. No tracking. Only you can read your notes.</p>
 - **Automatic encrypted sync**, on by default, with an on/off switch and interval in Settings.
 - **Unlock with a password, the recovery key, Face ID, Touch ID or a fingerprint** on phones, or a **security key** on computers (WebAuthn PRF: YubiKey, Touch ID, Windows Hello where the window allows it).
 - **Phones, tablets and foldables**: the same app on Android, iPhone and iPad, synced through a single encrypted sync file in iCloud Drive, Google Drive or any cloud the file picker reaches. It locks when you leave the app, hides your notes from the app switcher, and follows a foldable phone being opened or closed without losing what you type.
+- **Updates from inside the app** on Mac, Windows, Linux (AppImage) and Android, only if you say yes: each one is checked against the project's key before it is installed. The `.deb` and `.rpm` packages only tell you, and iPhone and iPad update through Apple.
 - **Five languages**: English, Português, Español, Français and Deutsch, chosen on first run.
 - **Several vaults**: open a different vault folder from the unlock screen; each keeps its own sync location and settings.
 - **Dark, light or system theme** (dark by default).

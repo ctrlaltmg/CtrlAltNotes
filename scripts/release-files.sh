@@ -3,7 +3,7 @@
 # SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 # Gather a release's files from the build jobs' artifacts, each in a folder of its own, into dist.
 #
-#   scripts/release-files.sh downloads dist v0.1.0-alpha.8
+#   scripts/release-files.sh downloads dist v0.1.0-beta.2
 #
 # Each job may only hand over its own platform's files, by exact name: anything else stops the
 # release. So a compromised build of one platform cannot replace the files of another.

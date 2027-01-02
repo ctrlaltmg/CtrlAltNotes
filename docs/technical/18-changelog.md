@@ -7,6 +7,10 @@ order: 18
 
 ## Unreleased
 
+## 0.1.0-beta.1 (2026-12-28)
+
+The first beta. It reads the vaults of every alpha version, and replaces those versions.
+
 * **Nothing you write gets lost**, also when something goes wrong at the same moment:
   * a note that cannot be saved (a full disk, a folder that is gone) stays open with your text, says why, and is saved again as soon as possible; before, opening another note dropped the text. Opening another note then asks whether to discard the changes, and moving it to the trash, changing the password or replacing the key waits until the text is saved. Locking still locks, and says if the last changes could not be saved;
   * an edit that arrives from another device while you are writing in the same note is combined with yours, or kept as a conflict note; before, your next save replaced it;

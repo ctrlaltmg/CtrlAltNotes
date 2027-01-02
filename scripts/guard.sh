@@ -5,7 +5,7 @@
 #
 #   scripts/guard.sh pre-push   (the git pre-push hook) every commit pushed must have passed the gate
 #                               and the browser suites with exactly its content; a v* tag must also
-#                               have passed the alpha gate (scripts/alpha.sh)
+#                               have passed the release check (scripts/release-check.sh)
 #   scripts/guard.sh head       the same check for HEAD, with no uncommitted changes, for tools that
 #                               publish without git's hooks; it takes no size override
 #
@@ -45,10 +45,10 @@ check() { # sha ref
   local tree; tree="$(git rev-parse "$1^{tree}")"
   local missing=()
   for t in gate browser; do passed "$t" "$tree" || missing+=("$t"); done
-  case "$2" in refs/tags/v*) passed alpha "$tree" || missing+=(alpha) ;; esac
+  case "$2" in refs/tags/v*) passed release "$tree" || missing+=(release) ;; esac
   if [ "${#missing[@]}" -gt 0 ]; then
     echo "BLOCKED: $2 ($(git rev-parse --short "$1")) has not passed locally: ${missing[*]}" >&2
-    echo "Run scripts/test.sh full (and scripts/alpha.sh for a release tag) on this exact content." >&2
+    echo "Run scripts/test.sh full (and scripts/release-check.sh for a release tag) on this exact content." >&2
     return 1
   fi
 }

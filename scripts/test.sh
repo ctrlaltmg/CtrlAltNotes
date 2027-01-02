@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 # One entry point for every check, run locally before anything reaches GitHub. Each tier records its
-# result in .local/status/ (scripts/status.sh) for the push guard and the alpha gate.
+# result in .local/status/ (scripts/status.sh) for the push guard and the release check.
 #
 #   scripts/test.sh fast     ~35 s: format, lint, every Rust test (debug), UI safety, types, strings.
 #                            The pre-commit hook runs this.
@@ -15,7 +15,7 @@
 #   scripts/test.sh macos    the Mac app bundle and disk image, unsigned (Mac)
 #   scripts/test.sh linux    Linux x86_64 in a container: tests, browser suites, deb/rpm/AppImage
 #   scripts/test.sh windows  the Windows VM: tests, browser suites, the NSIS installer
-#   scripts/alpha.sh         every tier above plus the device checklist, before an alpha.
+#   scripts/release-check.sh every tier above plus the device checklist, before a release.
 #
 # Python with Playwright: $PYTHON, else .venv/bin/python (scripts/bootstrap.sh makes it).
 set -euo pipefail

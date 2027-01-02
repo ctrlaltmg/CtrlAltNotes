@@ -34,7 +34,7 @@ fast tier, and before a push the full tier.
 The tiers follow the usual test pyramid: many small, hermetic tests that run in seconds; fewer
 end-to-end tests against the real binary; manual device checks only for what automation cannot see.
 Every tier records its result for the exact content it tested (`.local/status/`, git-ignored), which
-the push guard and the alpha gate read.
+the push guard and the release check read.
 
 | Command | Runs | Time (M4, warm) | When |
 |---|---|---|---|
@@ -43,13 +43,13 @@ the push guard and the alpha gate read.
 | `scripts/test.sh gate` | `scripts/check.sh`: release tests, audit, deny, gitleaks, licence lines | a few minutes | before a push |
 | `scripts/test.sh full` | gate, then browser | | **required before every push** |
 | `scripts/test.sh ios` / `android` / `mobile` | iPhone/iPad simulator app, Android APK | minutes | phone or tablet changes |
-| `scripts/test.sh macos` | Mac app and disk image (unsigned) into `.local/artifacts/macos` | minutes | before an alpha |
-| `scripts/test.sh linux` | Linux x86_64 in a container: fast checks, browser suites, deb, rpm and AppImage | ~20 min first run (image), then incremental | before an alpha |
-| `scripts/test.sh windows` | the Windows VM: fast checks, browser suites, NSIS installer | first run long, then incremental | before an alpha |
+| `scripts/test.sh macos` | Mac app and disk image (unsigned) into `.local/artifacts/macos` | minutes | before a release |
+| `scripts/test.sh linux` | Linux x86_64 in a container: fast checks, browser suites, deb, rpm and AppImage | ~20 min first run (image), then incremental | before a release |
+| `scripts/test.sh windows` | the Windows VM: fast checks, browser suites, NSIS installer | first run long, then incremental | before a release |
 | `scripts/test.sh mutants` | mutation testing of the `crates/core` lines changed since `main`: every deliberate bug must make a test fail | minutes | after changing crypto, vault, sync or import code |
 | `scripts/test.sh mutants-all` | mutation testing of all of `crates/core` | hours | weekly |
 | `scripts/submit.sh` | commit, push and open the pull request; `--merge` waits for the checks, merges and tidies up | | maintainer, after `full` |
-| `scripts/alpha.sh` | every tier above that has not yet passed for this content, then the device checklist | | **required before every v\* tag** |
+| `scripts/release-check.sh` | every tier above that has not yet passed for this content, then the device checklist | | **required before every v\* tag** |
 
 ## Every platform on one Mac
 
@@ -96,7 +96,7 @@ A Windows PC or a Linux machine on the network works the same way (`CAN_WIN=<ssh
 
 - **Pre-commit hook:** the fast tier.
 - **Pre-push hook** (`scripts/guard.sh pre-push`): every pushed commit must have passed the gate and
-  the browser suites with exactly its content; a `v*` tag must also have passed `scripts/alpha.sh`.
+  the browser suites with exactly its content; a `v*` tag must also have passed `scripts/release-check.sh`.
   The hook reads the recorded results, so a push right after `scripts/test.sh full` is instant.
   Every content that passed is remembered, so several changes can wait side by side.
 - CI runs the same commands and only confirms.
@@ -188,7 +188,7 @@ and old Linux build images are removed. `CAN_KEEP_RUNNING=1` skips all of this w
 ## Reusing this setup in another project
 
 Copy `.githooks/`, `scripts/bootstrap.sh`, `scripts/status.sh`,
-`scripts/test.sh`, `scripts/guard.sh`, `scripts/alpha.sh` and
+`scripts/test.sh`, `scripts/guard.sh`, `scripts/release-check.sh` and
 `scripts/platforms/`, then:
 1. make `scripts/test.sh` call that project's own fast, browser and full checks;
 2. keep the rule: fast tier before commit, full tier before push, CI only confirms.

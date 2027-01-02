@@ -43,7 +43,7 @@ passwords or recovery keys, denial of service from your own cloud provider. See
 ## Supported versions
 
 Until 1.0, only the **latest release** receives security fixes and bug fixes. A release stops
-receiving them the day the next one is published: update to it. Alpha and beta releases are for
+receiving them the day the next one is published: update to it. Beta releases are for
 testing and come with no other support promise. When 1.0 is released, this section will say for how
 long each version is supported.
 

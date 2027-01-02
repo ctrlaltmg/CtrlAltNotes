@@ -4,7 +4,7 @@
 """Write update.json (docs/technical/25-updates.md) for a release, from the files in its dist
 folder and their update signatures (<file>.sig, made by scripts/sign-updates.sh).
 
-    scripts/update-feed.py dist v0.1.0-alpha.8 ctrlaltmg/ctrlaltnotes > dist/update.json
+    scripts/update-feed.py dist v0.1.0-beta.2 ctrlaltmg/ctrlaltnotes > dist/update.json
 
 Fails unless every update file has its signature and the signature names that file (the app
 refuses one that does not). Prints nothing and fails if there are no signed files at all."""
