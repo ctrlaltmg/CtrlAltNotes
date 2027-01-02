@@ -3,7 +3,7 @@
 # SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 # Sign the update files of a release (docs/technical/25-updates.md): <file>.sig next to each.
 #
-#   scripts/sign-updates.sh dist v0.1.0-alpha.8 [public key file]
+#   scripts/sign-updates.sh dist v0.1.0-beta.2 [public key file]
 #
 # Runs in a job of its own in release.yml, where nothing is compiled and no build tool has run, so
 # that only the runner image, GitHub's own actions, the system's minisign and this script are ever

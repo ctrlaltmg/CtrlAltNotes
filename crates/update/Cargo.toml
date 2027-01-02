@@ -1,6 +1,6 @@
 [package]
 name = "ctrlaltnotes-update"
-version = "0.1.0-alpha.7"
+version = "0.1.0-beta.1"
 edition = "2021"
 rust-version = "1.100"
 description = "Reads the update feed and checks a downloaded update's signature before it is installed"

@@ -40,15 +40,15 @@ website is published for it:
 
 ```json
 {
-  "version": "0.1.0-alpha.8",
+  "version": "0.1.0-beta.2",
   "notes": "…",
   "pub_date": "2026-12-28T10:00:00Z",
   "platforms": {
-    "darwin-aarch64": { "url": "https://github.com/ctrlaltmg/ctrlaltnotes/releases/download/v0.1.0-alpha.8/CtrlAltNotes_0.1.0-alpha.8_universal.app.tar.gz", "signature": "…" },
+    "darwin-aarch64": { "url": "https://github.com/ctrlaltmg/ctrlaltnotes/releases/download/v0.1.0-beta.2/CtrlAltNotes_0.1.0-beta.2_universal.app.tar.gz", "signature": "…" },
     "darwin-x86_64":  { "url": "…same file…", "signature": "…" },
-    "windows-x86_64": { "url": "…/CtrlAltNotes_0.1.0-alpha.8_x64-setup.exe", "signature": "…" },
-    "linux-x86_64":   { "url": "…/CtrlAltNotes_0.1.0-alpha.8_amd64.AppImage", "signature": "…" },
-    "android":        { "url": "…/CtrlAltNotes_0.1.0-alpha.8_android.apk", "signature": "…" }
+    "windows-x86_64": { "url": "…/CtrlAltNotes_0.1.0-beta.2_x64-setup.exe", "signature": "…" },
+    "linux-x86_64":   { "url": "…/CtrlAltNotes_0.1.0-beta.2_amd64.AppImage", "signature": "…" },
+    "android":        { "url": "…/CtrlAltNotes_0.1.0-beta.2_android.apk", "signature": "…" }
   }
 }
 ```
@@ -60,7 +60,7 @@ key** (minisign, Ed25519), whose public half is built into the app (`crates/upda
 installing, the app requires all of these, and installs nothing if any fails:
 
 1. **Newer**: the offered version is newer than the running one (versions compare as releases do:
-   `0.1.0-alpha.10` is newer than `0.1.0-alpha.9`). No downgrades.
+   `0.1.0-beta.10` is newer than `0.1.0-beta.9`, and any beta newer than any alpha). No downgrades.
 2. **The project's own file**: the address is
    `https://github.com/ctrlaltmg/ctrlaltnotes/releases/download/v<version>/<file>`, for exactly the
    offered version, and the file name contains that version.

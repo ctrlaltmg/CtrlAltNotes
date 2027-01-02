@@ -11,7 +11,7 @@ order: 15
 * **Metadata leaks** through sync: number of notes, sizes (rounded to 1 KiB) and modification times of files.
 * **Export writes plaintext** on purpose.
 * Offline edits to one note on two devices are combined when they change different lines. When both change the same or neighbouring lines, or the note is locked, the newer one stays and the other is kept as a **conflict copy** ([Sync](04-sync.md)).
-* Unsigned builds show OS warnings. Updates from inside the app start with the version after 0.1.0-alpha.7 (computers and Android; iPhone and iPad update through Apple): install that one by hand. Linux `.deb` and `.rpm` only say a new version exists.
+* Unsigned builds show OS warnings. Updates from inside the app start with 0.1.0-beta.1 (computers and Android; iPhone and iPad update through Apple): install that one by hand. Linux `.deb` and `.rpm` only say a new version exists.
 * Not independently audited. The password and recovery key cannot be reset.
 
 ## Found by the pentest and documented
@@ -20,7 +20,7 @@ order: 15
 * **A password change does not rotate the master key.** Someone holding an old `vault.json` plus the old password (or the recovery key) can still open the vault. After a leak, change the password **and** replace the encryption key (Settings → Encryption key, on a device you trust): old keys then cannot read anything written afterwards. Copies someone already took stay readable to them.
 * A file in the sync folder that is damaged or replaced while keeping its exact size and modification time is found by the daily full check, not by the next sync. It is never used in the meantime.
 * A sync in its read phase holds a copy of the master key (wiped when the phase ends), so locking the vault during a slow sync removes the key from the vault at once but this copy only when the read finishes; nothing is merged after the lock.
-* **Update every device** before replacing the master key or creating a new vault with 0.1.0-alpha.4: older app versions cannot read a version 2 header or format v2 attachments (they stop syncing with an error instead of damaging anything).
+* **Update every device** before replacing the master key or creating a new vault: the first alpha versions cannot read a version 2 header or format v2 attachments (they stop syncing with an error instead of damaging anything).
 * Attachment parts are authenticated when used, not at unlock or in the daily full sync check: a damaged part in the sync folder is found when the attachment is opened, exported or copied.
 * Attachments are still limited to 4 MiB: the format allows 64 MiB, but the interface sends an attachment in one request.
 * Until every device has unlocked once after a key replacement, files a not-yet-switched device writes are under the earlier key; they are written again under the new key when a switched device unlocks.
@@ -40,7 +40,7 @@ order: 15
 * A drawing is part of its note's text, so a large one makes the note larger (at most about 200 000 characters per drawing), and older app versions show it as a code block.
 * **Undo** does not take back a formatting button used on more than 300 lines at once; press the button again, or restore a saved version from the note's history. In notes longer than about 60 000 characters the preview follows after a short pause in typing.
 * Deleted versions, attachments and notes leave small tombstone files (needed so the deletion syncs).
-* 0.1.0-alpha.1 skips saved versions and attachments as rejected files and drops the new flags if it edits a note: update every device.
+* The first alpha version skips saved versions and attachments as rejected files and drops the new flags if it edits a note: update every device.
 * The math renderer covers a TeX subset; unknown commands are shown as text.
 * **Import**:
   * Apple Notes and OneNote need a third-party exporter, because neither app can export Markdown itself.
@@ -50,9 +50,9 @@ order: 15
 ## Platform notes
 
 * **Security-key and Windows Hello unlock in the Windows app** is expected to work but has not been confirmed on a real PC yet.
-* **Security-key unlock in the Mac app window** may be refused by Apple's WebKit for unsigned apps; the password and recovery key always work. The Mac app is signed and notarized from 0.1.0-alpha.6, which is expected to fix this; not confirmed yet.
+* **Security-key unlock in the Mac app window** may be refused by Apple's WebKit for unsigned apps; the password and recovery key always work. The Mac app is signed and notarized, which is expected to fix this; not confirmed yet.
 * **Windows and Linux** desktop builds are produced by CI but have had less day-to-day use than the macOS app.
-* **Phones:** the Android app is signed with the project's key in every release but is not in Google Play, so Play Protect may warn before installing it. The iPhone and iPad app is not in the App Store: from 0.1.0-alpha.7 it is on TestFlight ([invitation link](https://testflight.apple.com/join/CztyMAMk)), and each release uploads its build there. On phones:
+* **Phones:** the Android app is signed with the project's key in every release but is not in Google Play, so Play Protect may warn before installing it. The iPhone and iPad app is not in the App Store: it is on TestFlight ([invitation link](https://testflight.apple.com/join/CztyMAMk)), and each release uploads its build there. On phones:
   * **sync on phones uses a single sync file** (`.canb`, picked with the system's file picker, for example in Google Drive or iCloud Drive), not a folder: computers that share with the phone use Settings → Sync → File…. Each sync copies the whole file in and, if it changed, out again, so a large vault uses more data than on a computer;
   * **no opening another vault folder** (this needs a file picker that gives paths); an export is one file of at most 32 MiB;
   * **the app-switcher cover on iOS** is drawn by the page and may not be in place before iOS takes its snapshot; Android blocks the snapshot itself (`FLAG_SECURE`);

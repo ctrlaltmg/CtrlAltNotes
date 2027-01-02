@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
 # Sourced by the test scripts. Records each check's result in .local/status/<name>.json (git-ignored,
-# never leaves this machine) for the push guard and the alpha gate.
+# never leaves this machine) for the push guard and the release check.
 #
 # "tree" identifies the exact content tested: the git tree of the working copy (tracked and new,
 # non-ignored files). After a commit with no further edits it equals HEAD^{tree}, which is how the
@@ -34,7 +34,7 @@ json.dump({"name": name, "result": result, "seconds": int(secs), "summary": summ
            "tree": tree, "head": head, "branch": branch, "finished": int(time.time()),
            "host": platform.system() + " " + platform.machine()}, open(path, "w"), indent=1)
 PY
-  if [ "$2" = pass ]; then echo "$1 $tree" >> "$STATUS_DIR/passed"; else forget "$1" "$tree"; forget alpha "$tree"; fi
+  if [ "$2" = pass ]; then echo "$1 $tree" >> "$STATUS_DIR/passed"; else forget "$1" "$tree"; forget release "$tree"; fi
 }
 
 # passed <name> <tree>: this check passed for exactly this content

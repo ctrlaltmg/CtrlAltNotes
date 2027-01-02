@@ -128,4 +128,4 @@ Limits:
 
 ## Sync and older versions
 
-All of this syncs like notes. Saved versions and attachments are new object types: **0.1.0-alpha.1 reports them as rejected files and skips them**, and if it edits a note it drops that note's new flags. Update every device. See [Sync](04-sync.md) for how a change on one device (a pin, a move, the trash) and a different change on another are now both kept.
+All of this syncs like notes. Saved versions and attachments are new object types: **the first alpha version reports them as rejected files and skips them**, and if it edits a note it drops that note's new flags. Update every device. See [Sync](04-sync.md) for how a change on one device (a pin, a move, the trash) and a different change on another are now both kept.

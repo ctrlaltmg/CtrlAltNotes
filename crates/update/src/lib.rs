@@ -87,7 +87,7 @@ fn version(s: &str) -> Option<semver::Version> {
     v.build.is_empty().then_some(v)
 }
 
-/// Is `remote` a newer version than `current`? Both must be plain versions (`0.1.0-alpha.8`).
+/// Is `remote` a newer version than `current`? Both must be plain versions (`0.1.0-beta.2`).
 pub fn is_newer(remote: &str, current: &str) -> bool {
     match (version(remote), version(current)) {
         (Some(r), Some(c)) => r > c,

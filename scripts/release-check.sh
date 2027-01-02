@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
 # SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors
-# The alpha gate: every platform, built and tested on this machine, before a release tag.
+# The release check: every platform, built and tested on this machine, before a release tag.
 #
-#   scripts/alpha.sh           run every tier that has not yet passed for exactly this content,
-#                              then ask for the device checklist; records .local/status/alpha.json
-#   scripts/alpha.sh --status  only report
+#   scripts/release-check.sh           run every tier that has not yet passed for exactly this content,
+#                              then ask for the device checklist; records .local/status/release.json
+#   scripts/release-check.sh --status  only report
 #
 # A tier counts only if it passed for the same content (the same git tree) as the one being
 # released, so a change after a run makes that tier run again. scripts/guard.sh refuses to push a
-# v* tag whose content has no passing alpha gate.
+# v* tag whose content has no passing release check.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/status.sh
@@ -43,7 +43,7 @@ fi
 for t in "${TIERS[@]}"; do
   if [ "$(status_of "$t")" = pass ]; then echo "== $t: already passed for this content"; continue; fi
   echo; echo "######## $t"
-  scripts/test.sh "$t" || { echo "alpha gate stopped: $t failed (log: .local/status/logs/$t.log)"; exit 1; }
+  scripts/test.sh "$t" || { echo "release check stopped: $t failed (log: .local/status/logs/$t.log)"; exit 1; }
 done
 
 if [ "$(status_of devices)" != pass ]; then
@@ -67,11 +67,11 @@ fi
 
 echo
 if report; then
-  record alpha pass 0 "every tier and the device checklist passed for this content" "$now"
+  record release pass 0 "every tier and the device checklist passed for this content" "$now"
   [ -x .local/after-test ] && .local/after-test >/dev/null 2>&1 || true
-  echo "ALPHA GATE PASSED for tree $now. Commit (if needed), then tag and push."
+  echo "RELEASE CHECK PASSED for tree $now. Commit (if needed), then tag and push."
 else
-  record alpha fail 0 "not every tier passed for this content" "$now"
+  record release fail 0 "not every tier passed for this content" "$now"
   [ -x .local/after-test ] && .local/after-test >/dev/null 2>&1 || true
-  echo "ALPHA GATE NOT PASSED"; exit 1
+  echo "RELEASE CHECK NOT PASSED"; exit 1
 fi
