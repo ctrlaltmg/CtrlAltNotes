@@ -60,9 +60,9 @@ No account. No servers. No tracking. Only you can read your notes.</p>
 |---|---|---|
 | ![Following links between notes, the Tags view and the graph](docs/media/links-graph.gif) | ![Typing a chart, a flowchart and a formula](docs/media/charts-math.gif) | ![Importing an Evernote export](docs/media/import.gif) |
 
-| Images in notes | History and note locks |
-|---|---|
-| ![Attaching a picture to a note](docs/media/attachments.gif) | ![Restoring an earlier version and locking a note with its own password](docs/media/history-lock.gif) |
+| Drawing | Images in notes | History and note locks |
+|---|---|---|
+| ![Drawing a boat in a note](docs/media/drawing.gif) | ![Attaching a picture to a note](docs/media/attachments.gif) | ![Restoring an earlier version and locking a note with its own password](docs/media/history-lock.gif) |
 
 ## Download and install
 

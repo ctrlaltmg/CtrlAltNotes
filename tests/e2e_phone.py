@@ -9,6 +9,7 @@ Run:  cargo build -p ctrlaltnotes-test-host && python3 tests/e2e_phone.py target
 """
 import os, re, subprocess, sys, tempfile
 from playwright.sync_api import sync_playwright, expect
+expect.set_options(timeout=5000 * int(os.environ.get("CAN_SLOW_FACTOR", "1")))   # more only on an emulated processor
 
 BIN = sys.argv[1]
 PW = "Tangerine Lantern Walrus Quartz 92"
