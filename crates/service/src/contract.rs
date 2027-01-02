@@ -121,7 +121,13 @@ pub const COMMANDS: &[Command] = &[
     c("create_folder", &[opt("name", Str), opt("parent", Id)]),
     c(
         "update_note",
-        &[req("id", Id), opt("title", Str), opt("body", Str)],
+        &[
+            req("id", Id),
+            opt("title", Str),
+            opt("body", Str),
+            opt("base", Str),
+            opt("base_title", Str),
+        ],
     ),
     c("rename_folder", &[req("id", Id), req("name", Str)]),
     c("move_item", &[req("id", Id), opt("parent", Id)]),

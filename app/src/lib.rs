@@ -224,7 +224,8 @@ pub fn run() {
     #[cfg(mobile)]
     let app = app
         .plugin(tauri_plugin_can_files::init())
-        .manage(phone::SyncLock::default());
+        .manage(phone::SyncLock::default())
+        .manage(phone::SaveLock::default());
     #[cfg(any(desktop, target_os = "android"))]
     let app = app.manage(update::Pending::default());
     // the updater (computers) only in builds that carry the update key. It refuses to start without
@@ -241,6 +242,8 @@ pub fn run() {
     let app = app
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
+            #[cfg(mobile)]
+            phone::remove_leftover(&app.path().app_cache_dir()?);
             let mut cfg = ServiceConfig::new(dir.join("vault"));
             cfg.settings_path = Some(dir.join("settings.json"));
             cfg.app_state_path = Some(dir.join("app.json"));

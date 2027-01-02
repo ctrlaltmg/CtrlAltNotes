@@ -13,6 +13,7 @@
 //!   * iOS: a Keychain item readable only on this device, only with a passcode set, and only after
 //!     Face ID / Touch ID with the current enrolment (`.biometryCurrentSet`). Its random account
 //!     name is the slot's credential id.
+//!
 //! The slot lives in the local, never-synced `quick.json`. The phone's PIN or passcode is not
 //! accepted instead; the vault password and recovery key always work.
 //!
@@ -25,7 +26,7 @@ use ctrlaltnotes_service::{ApiError, Service};
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_can_files::{FilesExt, Picked};
 use zeroize::Zeroizing;
@@ -223,6 +224,35 @@ const COPY_NAME: &str = "ctrlaltnotes.canb";
 #[derive(Default)]
 pub struct SyncLock(Mutex<()>);
 
+/// One export or attachment is saved at a time: the system has one file screen, and the copy on its
+/// way out one place.
+#[derive(Default)]
+pub struct SaveLock(Mutex<()>);
+
+/// The system shows one file screen at a time; a second one would take the first one's answer.
+static FILE_SCREEN: Mutex<()> = Mutex::new(());
+
+/// Open the system's file screen. `keep`: access to the chosen file lasts (the sync file).
+fn choose(
+    app: &AppHandle,
+    svc: &Service,
+    create: bool,
+    name: &str,
+    mime: &str,
+    keep: bool,
+) -> Result<Picked, ApiError> {
+    let _one = match FILE_SCREEN.try_lock() {
+        Ok(g) => g,
+        Err(TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(TryLockError::WouldBlock) => return Err(ApiError::Cancelled), // a second tap
+    };
+    let _sheet = Sheet::open(svc);
+    app.can_files()
+        .pick(create, name, mime, keep)
+        .map_err(|_| bad("could not open the file picker"))?
+        .ok_or(ApiError::Cancelled)
+}
+
 fn bad(msg: &str) -> ApiError {
     ApiError::Bad(msg.to_string())
 }
@@ -231,6 +261,16 @@ fn data_dir(app: &AppHandle) -> Result<PathBuf, ApiError> {
     app.path()
         .app_data_dir()
         .map_err(|_| bad("the app's data folder is not available"))
+}
+
+/// Private to the app like its data folder, but never part of a backup.
+fn cache_dir(app: &AppHandle) -> Result<PathBuf, ApiError> {
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|_| bad("the app's data folder is not available"))?;
+    fs::create_dir_all(&dir).map_err(|_| bad("could not prepare the local copy"))?;
+    Ok(dir)
 }
 
 fn copy_path(app: &AppHandle) -> Result<PathBuf, ApiError> {
@@ -301,6 +341,8 @@ pub fn handle(
         "sync_now",
         "clear_sync",
         "recognize_ink",
+        "export_markdown",
+        "save_attachment",
     ];
     if !MINE.contains(&cmd) {
         return None;
@@ -322,6 +364,7 @@ pub fn handle(
         "sync_now" => Some(sync_now(app, svc, args)),
         "clear_sync" => Some(svc.dispatch(cmd, args, None).inspect(|_| forget_link(app))),
         "recognize_ink" => Some(recognize_ink(app, svc, args)),
+        "export_markdown" | "save_attachment" => Some(save_copy(app, svc, cmd, args)),
         _ => None,
     }
 }
@@ -339,10 +382,10 @@ fn recognize_ink(app: &AppHandle, svc: &Service, args: &Value) -> Result<Value, 
         if image.len() > 12 * 1024 * 1024 {
             return Err(bad("the picture is too large"));
         }
-        let lang = match args.get("lang").and_then(Value::as_str) {
-            Some(l @ ("de" | "es" | "fr" | "pt")) => l,
-            _ => "en",
-        };
+        let lang = args.get("lang").and_then(Value::as_str);
+        let lang = lang
+            .filter(|l| ["de", "es", "fr", "pt"].contains(l))
+            .unwrap_or("en");
         app.can_files()
             .recognize_text(image, lang)
             .map(|text| json!({ "text": text }))
@@ -355,6 +398,98 @@ fn recognize_ink(app: &AppHandle, svc: &Service, args: &Value) -> Result<Value, 
     }
 }
 
+/// A decrypted file on its way to the place the person chose. It exists only while the system
+/// copies it, inside the app's private folder, and is removed when that ends (`remove_leftover` if the
+/// app itself was ended).
+struct Passing(PathBuf);
+
+const PASSING_FILE: &str = "saving.tmp";
+
+/// At start: a copy the system left behind by ending the app in the middle of a save.
+pub fn remove_leftover(cache_dir: &Path) {
+    let _ = fs::remove_file(cache_dir.join(PASSING_FILE));
+}
+
+impl Drop for Passing {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// The file to save: its bytes, name, type and how many notes are in it.
+struct Outgoing {
+    bytes: Zeroizing<Vec<u8>>,
+    name: String,
+    mime: String,
+    count: Value,
+}
+
+fn outgoing(svc: &Service, cmd: &str, args: &Value) -> Result<Outgoing, ApiError> {
+    let mut from = if cmd == "export_markdown" {
+        svc.dispatch("export_download", args, None)?
+    } else {
+        let id = args.get("id").cloned().unwrap_or_default();
+        svc.dispatch("get_attachment", &json!({ "id": id }), None)?
+    };
+    let Some(Value::String(data)) = from.as_object_mut().and_then(|o| o.remove("data")) else {
+        return Err(bad("could not save the file"));
+    };
+    let data = Zeroizing::new(data);
+    let text = |k: &str| from.get(k).and_then(Value::as_str).unwrap_or_default();
+    Ok(Outgoing {
+        bytes: Zeroizing::new(b64d(&data).map_err(|_| bad("could not save the file"))?),
+        name: match text("name") {
+            "" => "attachment".into(),
+            n => n.into(),
+        },
+        mime: text("mime").into(),
+        count: from.get("count").cloned().unwrap_or_default(),
+    })
+}
+
+/// Export and "save attachment": the person picks the place with the system's own file screen
+/// (a web view cannot save files itself), then the unencrypted copy is written there. Nothing
+/// decrypted is held while that screen is open, and a vault that locked meanwhile gives nothing.
+fn save_copy(app: &AppHandle, svc: &Service, cmd: &str, args: &Value) -> Result<Value, ApiError> {
+    let lock = app.state::<SaveLock>();
+    let _one = match lock.0.try_lock() {
+        Ok(g) => g,
+        Err(TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(TryLockError::WouldBlock) => {
+            return Err(match FILE_SCREEN.try_lock() {
+                Err(TryLockError::WouldBlock) => ApiError::Cancelled, // a second tap
+                _ => bad("another file is still being saved: try again in a moment"),
+            });
+        }
+    };
+    let Outgoing { name, mime, .. } = outgoing(svc, cmd, args)?;
+    let sync_file = load_link(app);
+    // iOS puts the new file in place before the app hears of it: do not suggest the sync file's name
+    let name = match &sync_file {
+        Some(l) if l.name.eq_ignore_ascii_case(&name) => format!("copy of {name}"),
+        _ => name,
+    };
+    let picked = choose(app, svc, true, &name, &mime, false)?;
+    if sync_file.is_some_and(|l| l.uri == picked.uri) {
+        return Err(bad("this is your sync file: choose another name or place"));
+    }
+    svc.tick(); // the time spent in the file screen counts, before the next call resets the clock
+    let file = outgoing(svc, cmd, args)?;
+    if file.mime != mime {
+        // a sync turned one note into several, or the reverse
+        return Err(bad("could not save the file"));
+    }
+    if !(file.bytes.is_empty() && cfg!(target_os = "ios")) {
+        // (an empty note: iOS has placed the new, empty file already)
+        let copy = Passing(cache_dir(app)?.join(PASSING_FILE));
+        fs::write(&copy.0, &file.bytes[..]).map_err(|_| bad("could not save the file"))?;
+        app.can_files()
+            .copy_out(path_str(&copy.0)?, &picked.uri)
+            .map_err(|_| bad("could not save the file"))?;
+    }
+    Ok(json!({ "ok": true, "count": file.count }))
+}
+
 /// `status`, plus what this phone can do and the sync file's real name.
 fn status_with_device(app: &AppHandle, svc: &Service) -> Result<Value, ApiError> {
     let mut st = status(svc)?;
@@ -363,6 +498,7 @@ fn status_with_device(app: &AppHandle, svc: &Service) -> Result<Value, ApiError>
         o.insert("device_quick".into(), Value::Bool(ok));
         o.insert("device_quick_kind".into(), Value::String(kind.into()));
         o.insert("can_pick_file".into(), Value::Bool(true));
+        o.insert("can_save_file".into(), Value::Bool(true));
         // handwriting to text on the device: iOS (Apple Vision). Android: no recognizer that
         // works without Google's servers (see docs/technical/23-drawing.md)
         o.insert("ink_text".into(), Value::Bool(cfg!(target_os = "ios")));
@@ -486,13 +622,7 @@ fn pick_sync_file(
     let create = cmd == "set_sync" && args.get("create").and_then(Value::as_bool) == Some(true);
     let lock = app.state::<SyncLock>();
     let _guard = lock.0.lock().unwrap_or_else(|e| e.into_inner());
-    let sheet = Sheet::open(svc);
-    let picked = app
-        .can_files()
-        .pick(create, COPY_NAME)
-        .map_err(|_| bad("could not open the file picker"))?
-        .ok_or(ApiError::Cancelled)?;
-    drop(sheet);
+    let picked = choose(app, svc, create, COPY_NAME, "", true)?;
     let previous = load_link(app);
     let give_back = |p: &Picked| {
         if previous.as_ref().map(|x| &x.uri) != Some(&p.uri) {

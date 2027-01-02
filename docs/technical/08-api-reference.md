@@ -33,7 +33,7 @@ HTTP status codes: 200, 400 (bad request), 401 (token), 403 (host/origin), 404, 
 
 | Command | Arguments | Result |
 |---|---|---|
-| `status` | none | `{exists, unlocked, sync, sync_label, can_pick, mobile, theme, language, vault_custom, vault_label, idle_lock, quick, settings}` (`mobile` = running on a phone) |
+| `status` | none | `{exists, unlocked, sync, sync_label, can_pick, can_save_file, mobile, theme, language, vault_custom, vault_label, idle_lock, quick, settings}` (`mobile` = running on a phone; `can_save_file` = a phone that saves exports and attachments through the system's file screen) |
 | `touch` | none | `{ok}`; resets the idle timer |
 | `system_sheet` | `open?` (bool, default `true`) | `{ok}`; phones: the app is about to open its own system sheet (a file picker, the fingerprint or Face ID prompt), so the trip away from the screen it may cause does not count as leaving the app (up to 15 minutes). Coming back to the front, or `open: false`, closes it |
 | `create_vault` | `password` | `{recovery_key}`; applies the [password policy](05-password-policy.md) |
@@ -54,7 +54,7 @@ HTTP status codes: 200, 400 (bad request), 401 (token), 403 (host/origin), 404, 
 | `get_note` | `id` | `{id,title,body,parent,created,modified,pinned,favorite,archived,trashed,locked,open}`; also for a note in the trash (read-only). A locked note has an empty `body` unless `open` |
 | `create_note` | `title?`, `body?`, `parent?` | `{id}` |
 | `create_folder` | `name`, `parent?` | `{id}` (nesting ≤ 64) |
-| `update_note` | `id`, `body?`, `title?` | `{ok}` |
+| `update_note` | `id`, `body?`, `title?`, `base?`, `base_title?` | `{ok, merged}`. `base` is the text the editor started from: if a sync stored another device's edit since, the two are combined (`merged`: the note now differs from `body`), or the other version is kept as a note of its own; with `base_title`, also when both changed the title |
 | `rename_folder` | `id`, `name` | `{ok}` |
 | `move_item` | `id`, `parent` (or null) | `{ok}`; refuses cycles |
 | `delete_item` | `id` | `{ok}`; deletes for good (tombstone). The UI uses `trash_item` |
@@ -80,7 +80,7 @@ See [Note features](20-note-features.md). Every `id` / `note` argument must be a
 | `add_attachment` | `note`, `name`, `data` (base64url, ≤ 4 MB decoded) | `{id,name,mime,bytes}`; metadata removed |
 | `attachments` | `note` | list of `{id,name,mime,bytes}` |
 | `get_attachment` | `id` | `{name,mime,data}` |
-| `save_attachment` | `id`, `name` (suggested); path from a native save dialog | `{ok}` (desktop only; not inside the vault folder) |
+| `save_attachment` | `id`, `name` (suggested); path from a native save dialog | `{ok}` (desktop: not inside the vault folder; phones: the system's file screen, handled by the app shell) |
 | `remove_attachment` | `id` | `{ok}` |
 | `lock_note` | `id`, `password` (password policy applies) | `{ok}`; refused if the note has attachments |
 | `open_note` | `id`, `password` | `{ok}`; throttled separately from the vault |
@@ -117,7 +117,7 @@ See [Note features](20-note-features.md). Every `id` / `note` argument must be a
 
 | Command | Arguments | Result |
 |---|---|---|
-| `export_markdown` | `ids` (32-hex array; absent = everything); folder from native dialog | `{count}` (desktop) |
+| `export_markdown` | `ids` (32-hex array; absent = everything); folder from native dialog | `{count}` (desktop; on phones one file, as `export_download` makes it, saved through the system's file screen) |
 | `export_download` | `ids` | `{name, mime, count, data}` where `data` is base64url; a single note returns the `.md`, anything else a `.zip` (≤ 32 MiB) |
 
 A selected folder includes everything inside it. An empty `ids` array is an error. A note's attachments are written to a `<note> files` folder beside its `.md`, and its `attachment:` links become relative links to them (a note with attachments is therefore always a `.zip` in `export_download`). `count` is the number of notes.
