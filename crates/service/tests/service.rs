@@ -1513,7 +1513,10 @@ fn drawings_are_stored_in_the_note_kept_in_versions_and_not_searched() {
         json!(body)
     );
     for e in std::fs::read_dir(d.path().join("vault")).unwrap().flatten() {
-        if e.path().is_file() {
+        if e.file_name() == ".in-use" {
+            // Windows lets nobody read a locked file: it only marks the vault as open
+            assert_eq!(e.metadata().unwrap().len(), 0);
+        } else if e.path().is_file() {
             let raw = std::fs::read(e.path()).unwrap();
             assert!(!raw.windows(8).any(|w| w == b"FChkCgoU"), "{:?}", e.path());
         }
@@ -1643,4 +1646,134 @@ fn the_update_question_is_asked_once_and_remembered_app_wide() {
         (st["updates"].clone(), st["update_check"].clone()),
         (json!("notify"), json!(true))
     );
+}
+
+#[test]
+fn a_vault_opens_in_one_running_app_at_a_time() {
+    let (d, first) = setup();
+    call(&first, "create_vault", json!({"password": PW})).unwrap();
+    let second = Service::new(cfg(d.path()));
+    let pw = json!({"password": PW});
+    let e = call(&second, "unlock", pw.clone()).unwrap_err();
+    assert!(e.wire().contains("already open"), "{}", e.wire());
+    assert!(call(&second, "status", json!({})).is_ok());
+    call(&first, "lock", json!({})).unwrap();
+    call(&second, "unlock", pw.clone()).unwrap();
+    assert!(call(&first, "unlock", pw.clone()).is_err());
+    drop(second); // the app quit (or crashed): the system lets go of the lock
+                  // a wrong password must not keep the vault claimed
+    assert!(call(&first, "unlock", json!({"password": "wrong"})).is_err());
+    // a wrong password while it is open does not give it away
+    call(&first, "unlock", pw.clone()).unwrap();
+    assert!(call(&first, "unlock", json!({"password": "wrong"})).is_err());
+    let third = Service::new(cfg(d.path()));
+    assert!(call(&third, "unlock", pw.clone()).is_err());
+    call(&first, "lock", json!({})).unwrap();
+    call(&third, "unlock", pw).unwrap();
+}
+
+#[test]
+fn a_vault_is_not_created_where_another_app_is_making_one() {
+    let (d, first) = setup();
+    let dir = cfg(d.path()).vault_dir;
+    std::fs::create_dir_all(&dir).unwrap();
+    let held = std::fs::File::create(dir.join(".in-use")).unwrap();
+    held.lock().unwrap();
+    let e = call(&first, "create_vault", json!({"password": PW})).unwrap_err();
+    assert!(e.wire().contains("already open"), "{}", e.wire());
+    assert!(!dir.join("vault.json").exists());
+    drop(held);
+    call(&first, "create_vault", json!({"password": PW})).unwrap();
+}
+
+#[test]
+fn a_save_says_whether_another_devices_edit_is_in_the_note_now() {
+    let (_d, s) = setup();
+    call(&s, "create_vault", json!({"password": PW})).unwrap();
+    let r = call(
+        &s,
+        "create_note",
+        json!({"title": "Plan", "body": "a\nb\nc\nd"}),
+    )
+    .unwrap();
+    let id = r["id"].clone();
+    let save = |body: &str, base: &str| {
+        call(
+            &s,
+            "update_note",
+            json!({"id": id, "body": body, "base": base}),
+        )
+        .unwrap()["merged"]
+            .clone()
+    };
+    assert_eq!(save("A\nb\nc\nd", "a\nb\nc\nd"), json!(false));
+    assert_eq!(save("a\nb\nc\nD", "a\nb\nc\nd"), json!(true));
+    let n = call(&s, "get_note", json!({"id": id})).unwrap();
+    assert_eq!(n["body"], json!("A\nb\nc\nD"));
+}
+
+#[test]
+fn a_window_uses_the_settings_another_one_saved_for_the_vault() {
+    let d = tempdir().unwrap();
+    let window = || {
+        let mut c = cfg(d.path());
+        c.settings_path = Some(d.path().join("settings.json"));
+        c.can_pick_paths = true;
+        Service::new(c)
+    };
+    let (a, b) = (window(), window()); // both started before there was anything to read
+    call(&a, "create_vault", json!({"password": PW})).unwrap();
+    let cloud = d.path().join("cloud");
+    std::fs::create_dir_all(&cloud).unwrap();
+    a.dispatch("set_sync", &json!({"kind": "folder"}), Some(&cloud))
+        .unwrap();
+    call(&a, "lock", json!({})).unwrap();
+    call(&b, "unlock", json!({"password": PW})).unwrap();
+    call(&b, "set_settings", json!({"toolbar": false})).unwrap();
+    assert_eq!(
+        call(&b, "status", json!({})).unwrap()["sync"],
+        json!("folder")
+    );
+    assert_eq!(
+        call(&window(), "status", json!({})).unwrap()["sync"],
+        json!("folder")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn joining_from_a_place_that_cannot_be_written_leaves_no_half_vault() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempdir().unwrap();
+    let (a, b) = (d.path().join("a"), d.path().join("b"));
+    let host = |p: &std::path::Path| {
+        let mut c = ServiceConfig::new(p.to_path_buf());
+        c.kdf = Some(KDF_MIN);
+        c.can_pick_paths = true;
+        Service::new(c)
+    };
+    let first = host(&a);
+    call(&first, "create_vault", json!({"password": PW})).unwrap();
+    call(&first, "create_note", json!({"title": "n", "body": "x"})).unwrap();
+    let cloud = d.path().join("cloud");
+    std::fs::create_dir_all(&cloud).unwrap();
+    let file = cloud.join("v.canb");
+    first
+        .dispatch("set_sync", &json!({"kind": "bundle"}), Some(&file))
+        .unwrap();
+    call(&first, "sync_now", json!({})).unwrap();
+    let mode = |m| std::fs::set_permissions(&cloud, std::fs::Permissions::from_mode(m)).unwrap();
+    let second = host(&b);
+    let join = json!({"kind": "bundle", "password": PW});
+    mode(0o555);
+    if std::fs::write(cloud.join("probe"), "").is_ok() {
+        return mode(0o755); // run as root: nothing is read-only
+    }
+    let r = second.dispatch("join_vault", &join, Some(&file));
+    mode(0o755);
+    assert!(r.is_err());
+    for left in ["vault.json", "state.can", "objects"] {
+        assert!(!b.join(left).exists(), "{left} stayed behind");
+    }
+    second.dispatch("join_vault", &join, Some(&file)).unwrap();
 }

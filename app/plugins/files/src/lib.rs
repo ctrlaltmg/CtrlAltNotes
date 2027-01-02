@@ -37,6 +37,8 @@ mod phone {
     struct PickArgs<'a> {
         create: bool,
         file_name: &'a str,
+        mime: &'a str,
+        persist: bool,
     }
     #[derive(Serialize)]
     struct CopyArgs<'a> {
@@ -55,8 +57,15 @@ mod phone {
     struct Done {}
 
     impl<R: Runtime> Files<R> {
-        /// Open an existing document (`create` false) or create a new one. `Ok(None)` = cancelled.
-        pub fn pick(&self, create: bool, file_name: &str) -> Result<Option<Picked>, String> {
+        /// Open an existing document (`create` false) or create a new one (`mime`: its type, or
+        /// empty). `persist`: access outlives the app's run. `Ok(None)` = cancelled.
+        pub fn pick(
+            &self,
+            create: bool,
+            file_name: &str,
+            mime: &str,
+            persist: bool,
+        ) -> Result<Option<Picked>, String> {
             #[derive(Deserialize)]
             struct R0 {
                 uri: Option<String>,
@@ -64,7 +73,15 @@ mod phone {
             }
             let r: R0 = self
                 .0
-                .run_mobile_plugin("pick", PickArgs { create, file_name })
+                .run_mobile_plugin(
+                    "pick",
+                    PickArgs {
+                        create,
+                        file_name,
+                        mime,
+                        persist,
+                    },
+                )
                 .map_err(|e| e.to_string())?;
             Ok(r.uri.map(|uri| Picked {
                 uri,

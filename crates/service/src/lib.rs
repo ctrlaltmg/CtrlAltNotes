@@ -340,6 +340,8 @@ struct Inner {
     update_check: Option<bool>,
     settings: Settings,
     vault: Option<Vault>,
+    /// Held while the vault is open: see [`Service::claim`].
+    claim: Option<std::fs::File>,
     /// Last user activity, on two clocks: `Instant` cannot be moved by changing the time, but
     /// on macOS and iOS it stops while the device sleeps; the wall clock keeps running. The
     /// idle lock fires when EITHER says the limit has passed.
@@ -442,6 +444,7 @@ impl Service {
                 update_check,
                 settings,
                 vault: None,
+                claim: None,
                 last: Instant::now(),
                 last_wall: SystemTime::now(),
                 fails: 0,
@@ -540,6 +543,7 @@ impl Service {
             Some(v) => {
                 v.lock();
                 g.vault = None;
+                g.claim = None;
                 true
             }
             None => false,
@@ -674,6 +678,94 @@ impl Service {
         }
     }
 
+    /// One running copy of the app per vault: each keeps the vault in memory, so a second one
+    /// (Windows and Linux start one with a second click) would overwrite the first one's
+    /// changes. The system lets go of the lock when the app ends, however it ends.
+    fn claim(&self, g: &mut Inner) -> Result<(), ApiError> {
+        if g.claim.is_some() || self.cfg.mobile {
+            return Ok(()); // phones never run an app twice
+        }
+        let mut options = std::fs::File::options();
+        options.create(true).truncate(false).write(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let file = options.open(g.vault_dir.join(".in-use"));
+        // no lock file (no such vault, a read-only folder): opening the vault reports that itself
+        let Ok(file) = file else { return Ok(()) };
+        match file.try_lock() {
+            Ok(()) => {
+                g.claim = Some(file);
+                // another window may have had this vault until now and changed its settings
+                if let Some(p) = g.settings_path.clone() {
+                    (g.settings, g.sync) = self.cfg.load_vault_settings(&g.vault_dir, Some(&p));
+                }
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(ApiError::Bad(
+                    "this vault is already open in another CtrlAltNotes window".to_string(),
+                ))
+            }
+            // a drive that cannot lock files: work as before
+            Err(std::fs::TryLockError::Error(_)) => {}
+        }
+        Ok(())
+    }
+
+    /// Make a vault with `f` in a folder that has none, claimed first so that no other running app
+    /// opens or creates it half-way. If that fails nothing stays behind: half a vault would open
+    /// later without its sync place, or without anyone having seen its recovery key.
+    fn new_vault<T>(
+        &self,
+        g: &mut Inner,
+        f: impl FnOnce(&mut Inner) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
+        mkdir_private(&g.vault_dir)?;
+        self.claim(g)?;
+        let r = if Self::vault_exists(g) {
+            Err(ApiError::Bad("vault already exists".to_string()))
+        } else {
+            let dir = g.vault_dir.clone();
+            // whatever was there before (the rest of a damaged vault) is not ours to remove
+            let new: Vec<PathBuf> = ["objects", "bases", "vault.json", "state.can"]
+                .iter()
+                .map(|n| dir.join(n))
+                .filter(|p| !p.exists())
+                .collect();
+            let r = f(g);
+            if r.is_err() {
+                for p in new {
+                    let _ = if p.is_dir() {
+                        std::fs::remove_dir_all(&p)
+                    } else {
+                        std::fs::remove_file(&p)
+                    };
+                }
+            }
+            r
+        };
+        if r.is_err() && g.vault.is_none() {
+            g.claim = None;
+        }
+        r
+    }
+
+    /// Open the vault with `f`, holding the claim only if that worked.
+    fn open_vault(
+        &self,
+        g: &mut Inner,
+        f: impl FnOnce(&Path) -> Result<Vault, VaultError>,
+    ) -> Result<Value, ApiError> {
+        Self::check_throttle(g)?;
+        self.claim(g)?;
+        let r = f(&g.vault_dir);
+        Self::record_unlock_result(g, &r);
+        if r.is_err() && g.vault.is_none() {
+            g.claim = None;
+        }
+        Self::set_vault(g, r?);
+        Ok(ok())
+    }
+
     fn set_vault(g: &mut Inner, mut v: Vault) {
         if let Some(old) = g.vault.as_mut() {
             old.lock();
@@ -722,6 +814,7 @@ impl Service {
             v.lock();
         }
         g.vault = None;
+        g.claim = None;
         let settings_path = if dir == self.cfg.vault_dir {
             self.cfg.settings_path.clone()
         } else {
@@ -873,18 +966,16 @@ impl Service {
                 }
                 let pw = req_str(a, "password")?;
                 policy::check_new_password(pw)?;
-                let (v, recovery) = Vault::create(&g.vault_dir, pw, self.cfg.kdf)?;
+                let kdf = self.cfg.kdf;
+                let (v, recovery) =
+                    self.new_vault(g, |g| Ok(Vault::create(&g.vault_dir, pw, kdf)?))?;
                 Self::set_vault(g, v);
                 Ok(obj(vec![("recovery_key", vs(&recovery))]))
             }
             "unlock" => {
-                Self::check_throttle(g)?;
                 let pw = opt_str(a, "password")?;
                 let rec = opt_str(a, "recovery")?;
-                let r = Vault::unlock(&g.vault_dir, pw, rec);
-                Self::record_unlock_result(g, &r);
-                Self::set_vault(g, r?);
-                Ok(ok())
+                self.open_vault(g, |dir| Vault::unlock(dir, pw, rec))
             }
             "join_vault" => {
                 Self::check_throttle(g)?;
@@ -895,15 +986,19 @@ impl Service {
                 let path =
                     host_path.ok_or_else(|| ApiError::Bad("not available here".to_string()))?;
                 let pw = req_str(a, "password")?;
-                let r = match kind {
-                    SyncKind::Folder => Vault::join(&g.vault_dir, path, pw).and_then(|mut v| {
-                        sync_folder(&mut v, path)?;
-                        Ok(v)
-                    }),
-                    SyncKind::Bundle => join_from_bundle(&g.vault_dir, path, pw),
-                };
-                Self::record_unlock_result(g, &r);
-                let v = r?;
+                let v = self.new_vault(g, |g| {
+                    let r = match kind {
+                        SyncKind::Folder => {
+                            Vault::join(&g.vault_dir, path, pw).and_then(|mut v| {
+                                sync_folder(&mut v, path)?;
+                                Ok(v)
+                            })
+                        }
+                        SyncKind::Bundle => join_from_bundle(&g.vault_dir, path, pw),
+                    };
+                    Self::record_unlock_result(g, &r);
+                    Ok(r?)
+                })?;
                 Self::set_vault(g, v);
                 self.persist_sync(
                     g,
@@ -1039,12 +1134,23 @@ impl Service {
                 Ok(obj(vec![("id", vs(&id))]))
             }
             "update_note" => {
-                Self::vault_mut(g)?.update_note(
-                    req_str(a, "id")?,
-                    opt_str(a, "body")?,
-                    opt_str(a, "title")?,
-                )?;
-                Ok(ok())
+                let (id, title) = (req_str(a, "id")?, opt_str(a, "title")?);
+                let v = Self::vault_mut(g)?;
+                // with `base` (the text the editor started from) an edit that arrived by sync
+                // meanwhile is combined with this one instead of being overwritten
+                let merged = match (opt_str(a, "body")?, opt_str(a, "base")?) {
+                    (Some(body), Some(base)) => {
+                        v.save_edit(id, body, title, base, opt_str(a, "base_title")?)?
+                    }
+                    (body, _) => {
+                        v.update_note(id, body, title)?;
+                        false
+                    }
+                };
+                Ok(obj(vec![
+                    ("ok", Value::Bool(true)),
+                    ("merged", Value::Bool(merged)),
+                ]))
             }
             "rename_folder" => {
                 Self::vault_mut(g)?.rename_folder(req_str(a, "id")?, req_str(a, "name")?)?;
@@ -1450,7 +1556,7 @@ impl Service {
                 Self::vault_mut(g)?.quick_enroll(&secret, &meta)?;
                 Ok(ok())
             }
-            // handled by the phone app shell before they get here (see app/src/android.rs)
+            // handled by the phone app shell before they get here (see app/src/phone.rs)
             "quick_enroll_device" | "unlock_quick_device" => {
                 Err(ApiError::Bad("not available here".to_string()))
             }
@@ -1468,12 +1574,8 @@ impl Service {
                 Ok(ok())
             }
             "unlock_quick" => {
-                Self::check_throttle(g)?;
                 let secret = b64d(req_str(a, "secret")?).map_err(|_| bad())?;
-                let r = Vault::unlock_quick(&g.vault_dir, &secret);
-                Self::record_unlock_result(g, &r);
-                Self::set_vault(g, r?);
-                Ok(ok())
+                self.open_vault(g, |dir| Vault::unlock_quick(dir, &secret))
             }
             _ => Err(ApiError::NotFound),
         }

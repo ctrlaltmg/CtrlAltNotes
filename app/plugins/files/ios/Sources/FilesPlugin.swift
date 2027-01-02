@@ -92,6 +92,11 @@ class FilesPlugin: Plugin, UIDocumentPickerDelegate {
   @objc public func pick(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(PickArgs.self)
     DispatchQueue.main.async {
+      // a screen that cannot appear never answers, and the caller would wait for ever
+      guard self.pending == nil, let host = self.manager.viewController, host.presentedViewController == nil else {
+        invoke.reject("could not open the file picker")
+        return
+      }
       let picker: UIDocumentPickerViewController
       if args.create {
         // a new, empty file the person places where they like (moved, not copied)
@@ -113,7 +118,7 @@ class FilesPlugin: Plugin, UIDocumentPickerDelegate {
       picker.delegate = self
       picker.allowsMultipleSelection = false
       self.pending = invoke
-      self.manager.viewController?.present(picker, animated: true)
+      host.present(picker, animated: true)
     }
   }
 
@@ -225,8 +230,13 @@ class FilesPlugin: Plugin, UIDocumentPickerDelegate {
 
   private static func safeName(_ s: String) -> String {
     let bad = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)
-    let n = String(s.unicodeScalars.filter { !bad.contains($0) }.prefix(120))
-    return n.isEmpty ? "ctrlaltnotes.canb" : n
+    let n = String(String.UnicodeScalarView(s.unicodeScalars.filter { !bad.contains($0) }))
+    if n.isEmpty { return "ctrlaltnotes.canb" }
+    if n.count <= 120 { return n }
+    // a long name is shortened before its extension
+    let ext = (n as NSString).pathExtension
+    let tail = ext.isEmpty || ext.count > 10 ? "" : "." + ext
+    return String(n.prefix(120 - tail.count)) + tail
   }
 
   // ---- Face ID / Touch ID

@@ -1646,11 +1646,13 @@ impl Vault {
             o.modified = o.hlc.0;
         }
         let sealed = crypto::seal(&key[..], o.typ(), &o.id, &o.to_value())?;
+        // The clock first: if either write fails the object is unchanged, which callers rely on.
+        // A saved clock ahead of the objects does no harm.
+        self.save_state()?;
         self.store_raw(&o.id, &sealed)?;
         let mut kept = o.clone();
         stub_out(&mut kept);
         self.objs.insert(o.id.clone(), kept);
-        self.save_state()?;
         Ok(o)
     }
 
@@ -1663,7 +1665,7 @@ impl Vault {
         }
     }
 
-    fn check_parent(&self, parent: Option<&str>) -> Result<()> {
+    pub(crate) fn check_parent(&self, parent: Option<&str>) -> Result<()> {
         self.key()?; // every mutator calls this first: locked vault => error
         if let Some(p) = parent {
             self.live(Some(p), "folder")?;
@@ -1690,6 +1692,17 @@ impl Vault {
     }
 
     pub fn create_note(&mut self, title: &str, body: &str, parent: Option<&str>) -> Result<String> {
+        self.add_note(title, body, parent, None)
+    }
+
+    /// `locked`: the text sealed with the note's own password; `body` is then empty.
+    pub(crate) fn add_note(
+        &mut self,
+        title: &str,
+        body: &str,
+        parent: Option<&str>,
+        locked: Option<String>,
+    ) -> Result<String> {
         self.check_parent(parent)?;
         if body.len() > MAX_BODY_BYTES {
             return Err(VaultError::other("note too large"));
@@ -1698,6 +1711,7 @@ impl Vault {
         let mut o = Obj::blank(id.clone(), "note", parent.map(|p| p.to_string()));
         o.title = Some(clean_name(title, "title")?);
         o.body = Some(body.to_string());
+        o.locked = locked;
         self.put(o)?;
         Ok(id)
     }
@@ -1768,6 +1782,48 @@ impl Vault {
         }
         self.put(n)?;
         Ok(())
+    }
+
+    /// Save an editor's text. `base` is the text the editor last had from the vault: a sync may
+    /// have stored another device's edit since, which must not be overwritten. The two edits are
+    /// combined; where they touch the same lines, the other one is kept as a note of its own.
+    /// Returns whether the note now differs from what the editor shows.
+    pub fn save_edit(
+        &mut self,
+        oid: &str,
+        body: &str,
+        title: Option<&str>,
+        base: &str,
+        base_title: Option<&str>,
+    ) -> Result<bool> {
+        self.live(Some(oid), "note")?;
+        let now = self.get_note(oid)?;
+        if now.locked && !now.open {
+            return Err(VaultError::other("this note is locked"));
+        }
+        // refuse what cannot be stored before anything is written: the editor tries again, and each
+        // try would leave another copy behind
+        if body.len() > MAX_BODY_BYTES {
+            return Err(VaultError::other("note too large"));
+        }
+        let named = title.map(|t| clean_name(t, "title")).transpose()?;
+        let base_title = base_title.and_then(|t| clean_name(t, "title").ok());
+        // renamed here and, differently, on another device: neither name may be lost
+        let two_names =
+            named.is_some_and(|t| t != now.title) && base_title.is_some_and(|b| b != now.title);
+        // changed only here: the merge is what was typed
+        let both = crate::merge::merge3(base, body, &now.body);
+        if let Some(both) = both.filter(|b| !two_names && b.len() <= MAX_BODY_BYTES) {
+            self.update_note(oid, Some(&both), title)?;
+            return Ok(both != body);
+        }
+        let other = self.full(oid)?;
+        let copy = crate::sync::keep_copy(self, &other)?;
+        if let Err(e) = self.update_note(oid, Some(body), title) {
+            let _ = self.delete(&copy); // the note still holds that version
+            return Err(e);
+        }
+        Ok(false)
     }
 
     pub fn rename_folder(&mut self, oid: &str, name: &str) -> Result<()> {

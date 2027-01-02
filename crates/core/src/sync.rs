@@ -667,14 +667,11 @@ fn file_stat(p: &Path) -> Option<(i64, i64)> {
     ))
 }
 
-/// Keep the losing side of an edit conflict as a visible, separate note.
-fn conflict_copy(vault: &mut Vault, loser: &Obj, robj: &Path, rep: &mut SyncReport) -> Result<()> {
+/// Keep the losing side of an edit conflict as a visible, separate note. Returns its id.
+pub(crate) fn keep_copy(vault: &mut Vault, loser: &Obj) -> Result<String> {
     let mut parent = loser.parent.clone();
-    if let Some(p) = &parent {
-        match vault.objs.get(p) {
-            Some(po) if !po.deleted => {}
-            _ => parent = None,
-        }
+    if vault.check_parent(parent.as_deref()).is_err() {
+        parent = None; // its folder is gone, in the trash or damaged: the copy goes to the top level
     }
     let dev: String = loser.hlc.2.chars().take(8).collect();
     let title: String = loser
@@ -685,19 +682,16 @@ fn conflict_copy(vault: &mut Vault, loser: &Obj, robj: &Path, rep: &mut SyncRepo
         .take(140)
         .collect();
     let name = format!("{} (conflict {} {})", title, dev, utc_stamp());
-    let cid = vault.create_note(
-        &name,
-        loser.body.as_deref().unwrap_or(""),
-        parent.as_deref(),
-    )?;
-    if loser.locked.is_some() {
-        // a locked loser stays locked (same note password) in its copy
-        if let Some(mut c) = vault.objs.get(&cid).cloned() {
-            c.locked = loser.locked.clone();
-            c.body = Some(String::new());
-            vault.put_synced(c)?;
-        }
-    }
+    // a locked loser stays locked (same note password) in its copy
+    let body = match loser.locked {
+        Some(_) => "",
+        None => loser.body.as_deref().unwrap_or(""),
+    };
+    vault.add_note(&name, body, parent.as_deref(), loser.locked.clone())
+}
+
+fn conflict_copy(vault: &mut Vault, loser: &Obj, robj: &Path, rep: &mut SyncReport) -> Result<()> {
+    let cid = keep_copy(vault, loser)?;
     // create_note() wrote it locally; make it visible to this sync pass
     let bytes = vault.object_bytes(&cid)?;
     write_atomic(&robj.join(format!("{cid}.can")), &bytes)?;

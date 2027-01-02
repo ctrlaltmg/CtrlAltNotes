@@ -41,6 +41,8 @@ import javax.net.ssl.HttpsURLConnection
 class PickArgs {
   var create: Boolean = false
   var fileName: String? = null
+  var mime: String? = null
+  var persist: Boolean = false
 }
 
 @InvokeArg
@@ -99,15 +101,19 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  // with its real type, Android keeps the extension when it renames a duplicate ("note (1).md")
+  private fun documentType(mime: String?): String =
+    mime?.takeIf { Regex("[a-z]+/[a-z0-9.+-]+").matches(it) } ?: "application/octet-stream"
+
   @Command
   fun pick(invoke: Invoke) {
     try {
       val args = invoke.parseArgs(PickArgs::class.java)
       val intent = Intent(if (args.create) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
       intent.addCategory(Intent.CATEGORY_OPENABLE)
-      intent.type = if (args.create) "application/octet-stream" else "*/*"
+      intent.type = if (args.create) documentType(args.mime) else "*/*"
       if (args.create) intent.putExtra(Intent.EXTRA_TITLE, args.fileName ?: "ctrlaltnotes.canb")
-      intent.addFlags(rw or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+      intent.addFlags(if (args.persist) rw or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION else rw)
       startActivityForResult(invoke, intent, "pickResult")
     } catch (ex: Exception) {
       invoke.reject(ex.message ?: "could not open the file picker")
@@ -123,8 +129,10 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(ret) // cancelled: no uri
         return
       }
-      // keep read and write access after the app restarts
-      activity.contentResolver.takePersistableUriPermission(uri, rw)
+      // the sync file: keep read and write access after the app restarts
+      if (invoke.parseArgs(PickArgs::class.java).persist) {
+        activity.contentResolver.takePersistableUriPermission(uri, rw)
+      }
       ret.put("uri", uri.toString())
       ret.put("name", displayName(uri))
       invoke.resolve(ret)
@@ -133,48 +141,37 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  // the file may live in a cloud app that downloads it first: never on the main thread, where
+  // Android would stop the app for not answering
   @Command
   fun copyIn(invoke: Invoke) {
-    try {
-      val args = invoke.parseArgs(CopyArgs::class.java)
+    val args = invoke.parseArgs(CopyArgs::class.java)
+    background(invoke, "could not read the sync file") {
       val dest = privateFile(args.path)
       val tmp = File(dest.parentFile, dest.name + ".part")
-      var total = 0L
       val input: InputStream = activity.contentResolver.openInputStream(Uri.parse(args.uri))
         ?: throw Exception("the sync file cannot be read")
-      input.use { inp ->
-        FileOutputStream(tmp).use { out ->
-          val buf = ByteArray(64 * 1024)
-          while (true) {
-            val n = inp.read(buf)
-            if (n < 0) break
-            total += n
-            if (total > maxBytes) throw Exception("the sync file is too large")
-            out.write(buf, 0, n)
-          }
-          out.fd.sync()
-        }
+      val total = try {
+        input.use { inp -> FileOutputStream(tmp).use { out -> copyCapped(inp, out, maxBytes).also { out.fd.sync() } } }
+      } catch (ex: Exception) {
+        tmp.delete()
+        throw ex
       }
-      val ret = JSObject()
       if (total == 0L) {
         // a new, empty document: there is nothing to merge yet
         tmp.delete()
         dest.delete()
-        ret.put("exists", false)
-      } else {
-        if (!tmp.renameTo(dest)) throw Exception("could not store the local copy")
-        ret.put("exists", true)
+      } else if (!tmp.renameTo(dest)) {
+        throw Exception("could not store the local copy")
       }
-      invoke.resolve(ret)
-    } catch (ex: Exception) {
-      invoke.reject(ex.message ?: "could not read the sync file")
+      JSObject().put("exists", total > 0L)
     }
   }
 
   @Command
   fun copyOut(invoke: Invoke) {
-    try {
-      val args = invoke.parseArgs(CopyArgs::class.java)
+    val args = invoke.parseArgs(CopyArgs::class.java)
+    background(invoke, "could not write the sync file") {
       val src = privateFile(args.path)
       if (!src.isFile) throw Exception("nothing to write")
       if (src.length() > maxBytes) throw Exception("the sync file is too large")
@@ -187,9 +184,7 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
       } ?: activity.contentResolver.openOutputStream(uri, "w")
         ?: throw Exception("the sync file cannot be written")
       output.use { out -> src.inputStream().use { it.copyTo(out, 64 * 1024) } }
-      invoke.resolve(JSObject())
-    } catch (ex: Exception) {
-      invoke.reject(ex.message ?: "could not write the sync file")
+      JSObject()
     }
   }
 
@@ -248,7 +243,7 @@ class FilesPlugin(private val activity: Activity) : Plugin(activity) {
       val n = input.read(buf)
       if (n < 0) break
       total += n
-      if (total > max) throw Exception("the download is larger than expected")
+      if (total > max) throw Exception("the file is larger than expected")
       out.write(buf, 0, n)
     }
     return total
