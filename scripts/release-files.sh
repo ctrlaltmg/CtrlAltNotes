@@ -30,12 +30,14 @@ for folder in "$from"/*; do
     dist-linux-x64) required=("CtrlAltNotes_${v}_amd64.deb" "CtrlAltNotes-${v}-1.x86_64.rpm" "$appimage") optional=() ;;
     dist-android) required=("$apk" android-signing-certificate-sha256.txt) optional=() ;;
     dist-update-signatures) required=("$mac.sig" "$windows.sig" "$appimage.sig") optional=("$apk.sig") ;;
+    dist-sbom) required=(sbom-ctrlaltnotes-desktop.cdx.json) optional=() ;;    # and one for each crate
     *) fail "unexpected artifact $job" ;;
   esac
   for name in "${required[@]}"; do [ -e "$folder/$name" ] || fail "$job: no file $name"; done
   for f in "$folder"/*; do
     name="$(basename "$f")" known=false
     for k in "${required[@]}" ${optional[@]+"${optional[@]}"}; do [ "$name" != "$k" ] || known=true; done
+    [[ "$job" != dist-sbom || ! "$name" =~ ^sbom-[a-z-]+\.cdx\.json$ ]] || known=true
     [ "$known" = true ] || fail "$job: unexpected file $name"
     { [ -f "$f" ] && [ ! -L "$f" ]; } || fail "$job: $name is not a plain file"
     cp "$f" "$dist/$name"

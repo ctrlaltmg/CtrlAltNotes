@@ -32,6 +32,9 @@ ok "takes every platform's files"
 put dist-update-signatures "${v}_universal.app.tar.gz.sig" "${v}_x64-setup.exe.sig" "${v}_amd64.AppImage.sig" "${v}_android.apk.sig"
 gather || { cat "$t/out"; bad "the signatures were refused"; }
 ok "takes the update signatures"
+put dist-sbom sbom-ctrlaltnotes-desktop.cdx.json sbom-ctrlaltnotes-core.cdx.json
+gather || { cat "$t/out"; bad "the component lists were refused"; }
+ok "takes the component lists"
 fresh; rm -r "$t/in/dist-android" "$t/in/dist-macos-universal/${v}_universal.app.tar.gz"
 gather || { cat "$t/out"; bad "a release without Android and updates was refused"; }
 ok "takes a release without Android and updates"
@@ -39,6 +42,7 @@ ok "takes a release without Android and updates"
 fresh; put dist-linux-x64 "${v}_universal.app.tar.gz"; refuses "another platform's file" "dist-linux-x64: unexpected file"
 fresh; put dist-linux-x64 "${v}_amd64.AppImage.sig"; refuses "a signature from a build" "unexpected file"
 fresh; put dist-linux-x64 .hidden; refuses "a hidden file" "unexpected file .hidden"
+fresh; put dist-sbom sbom-ctrlaltnotes-desktop.cdx.json "${v}_x64-setup.exe"; refuses "an installer from the component list job" "dist-sbom: unexpected file"
 fresh; put dist-extra "${v}_x64-setup.exe"; refuses "an artifact it does not know" "unexpected artifact dist-extra"
 fresh; rm "$t/in/dist-linux-x64/${v}_amd64.deb"; refuses "a missing package" "no file ${v}_amd64.deb"
 fresh; rm -r "$t/in/dist-windows-x64"; refuses "a missing platform" "nothing from dist-windows-x64"
