@@ -38,6 +38,7 @@ order: 15
 * **Attachments** are separate files, so the cloud sees their (1 KiB-rounded) sizes. GIF and PDF files are stored as they are (their metadata is not removed). JPEG orientation data is removed with the rest of the EXIF block, so a photo taken sideways may show rotated.
 * **Handwriting to text** is on iPhone and iPad only. Android has no recognizer that works without Google's servers, and computers do not have it yet ([why](23-drawing.md#handwriting-to-text)). Drawing itself works everywhere.
 * A drawing is part of its note's text, so a large one makes the note larger (at most about 200 000 characters per drawing), and older app versions show it as a code block.
+* **Undo** does not take back a formatting button used on more than 300 lines at once; press the button again, or restore a saved version from the note's history. In notes longer than about 60 000 characters the preview follows after a short pause in typing.
 * Deleted versions, attachments and notes leave small tombstone files (needed so the deletion syncs).
 * 0.1.0-alpha.1 skips saved versions and attachments as rejected files and drops the new flags if it edits a note: update every device.
 * The math renderer covers a TeX subset; unknown commands are shown as text.
@@ -53,6 +54,6 @@ order: 15
 * **Windows and Linux** desktop builds are produced by CI but have had less day-to-day use than the macOS app.
 * **Phones:** the Android app is signed with the project's key in every release but is not in Google Play, so Play Protect may warn before installing it. The iPhone and iPad app is not in the App Store: from 0.1.0-alpha.7 it is on TestFlight ([invitation link](https://testflight.apple.com/join/CztyMAMk)), and each release uploads its build there. On phones:
   * **sync on phones uses a single sync file** (`.canb`, picked with the system's file picker, for example in Google Drive or iCloud Drive), not a folder: computers that share with the phone use Settings → Sync → File…. Each sync copies the whole file in and, if it changed, out again, so a large vault uses more data than on a computer;
-  * **no export, attachment saving or opening another vault folder** (these need file pickers that give paths);
+  * **no opening another vault folder** (this needs a file picker that gives paths); an export is one file of at most 32 MiB;
   * **the app-switcher cover on iOS** is drawn by the page and may not be in place before iOS takes its snapshot; Android blocks the snapshot itself (`FLAG_SECURE`);
   * **Face ID / Touch ID on iPhone** were tested in the iOS Simulator only, not yet on a device; the item is protected by the Keychain, not (yet) by a Secure Enclave key.

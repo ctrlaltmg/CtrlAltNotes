@@ -18,6 +18,7 @@
   const LIMIT = { entries: 50000, entry: 64 * 1024 * 1024, total: 1024 * 1024 * 1024, cd: 64 * 1024 * 1024, depth: 1, xml: 300 * 1024 * 1024, md: 4 * 1024 * 1024 };
   const TEXT_EXT = /\.(md|markdown|mdown|txt|text|json)$/i;
   const base = (p) => p.split('/').pop();
+  const decoded = (p) => { try { return decodeURI(p); } catch (_) { return p; } };      // a plain % in a file name
   const stemOf = (p) => base(p).replace(/\.[^.]+$/, '');
   const dirOf = (p) => { const i = p.lastIndexOf('/'); return i < 0 ? '' : p.slice(0, i + 1); };
   const hidden = (p) => p.split('/').some((s) => s.startsWith('.') || s === '__MACOSX');
@@ -348,7 +349,7 @@
     for (const r of refs) {
       const groups = new Map();
       for (const [link, path] of r.refs) {
-        const e = path.startsWith('*/') ? byName.get(path.slice(2).toLowerCase()) : (byPath.get(path.toLowerCase()) || byPath.get(decodeURI(path).toLowerCase()));
+        const e = path.startsWith('*/') ? byName.get(path.slice(2).toLowerCase()) : (byPath.get(path.toLowerCase()) || byPath.get(decoded(path).toLowerCase()));
         if (!e) { missing++; continue; }
         if (!groups.has(e)) groups.set(e, []); groups.get(e).push(link);
       }

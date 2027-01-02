@@ -116,7 +116,8 @@
   }
   function newId() { const b = new Uint8Array(4); crypto.getRandomValues(b); return [...b].map((x) => x.toString(16).padStart(2, '0')).join(''); }
   /** A new, empty drawing's whole block (fences included). */
-  function block(w, h) { return '```drawing\n' + serialize({ w, h, id: newId(), strokes: [] }) + '\n```'; }
+  const fence = (code) => '```drawing\n' + code + '\n```';
+  function block(w, h) { return fence(serialize({ w, h, id: newId(), strokes: [] })); }
 
   /* Where the drawing `id` is in a note's Markdown: its fence lines, or null. */
   function locate(lines, id) {
@@ -214,5 +215,5 @@
     return f;
   }
 
-  root.CANInk = { COLORS, HEX, LIMIT, encode, decode, parse, serialize, block, find, replace, path, strokeEl, svg, view, newId };
+  root.CANInk = { COLORS, HEX, LIMIT, encode, decode, parse, serialize, block, fence, find, replace, path, strokeEl, svg, view, newId };
 })(typeof window !== 'undefined' ? window : globalThis);

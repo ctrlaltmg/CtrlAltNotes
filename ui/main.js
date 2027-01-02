@@ -1,13 +1,14 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* CtrlAltNotes UI: sync, activity, the idle lock, and start-up (the entry module). */
-import { $app, A, S, api, clear, h, setOnLocked, showToast, toast, wipe } from './core.js';
-import { flush, renderDoc, setStatus, togglePreview } from './editor.js';
+import { $app, A, S, api, clear, h, setOnLocked, showToast, toast, wipe, oops } from './core.js';
+import { flush, reloadNote, setStatus, togglePreview } from './editor.js';
+import { showCaret } from './live.js';
 import { openSwitcher } from './extras.js';
 import { tr } from './i18n.js';
 import { loadTree, route, showUnlock } from './screens.js';
 import { closeMenus } from './menus.js';
-import { draw, renderTree, setNav, toggleSide } from './sidebar.js';
+import { renderTree, setNav, toggleSide } from './sidebar.js';
 
 setOnLocked(() => showUnlock());
 
@@ -46,11 +47,9 @@ export async function doSync(silent) {
     // `auto` calls do not count as user activity, so they never keep an idle vault unlocked
     const r = await A('sync_now', silent ? { auto: true } : {}); const changed = r.pulled > 0 || r.conflicts > 0 || r.merged > 0 || r.trashed_missing > 0;
     if (changed || !silent) {
-      await loadTree();
-      if (S.sel && !S.dirty) { try { const n = await A('get_note', { id: S.sel }); if (!S.note || n.modified !== S.note.modified) { S.note = n; if (!silent) draw(); else { renderDoc(); } } } catch (_) { S.sel = null; S.note = null; } }
-      if (silent) renderTree(); else draw();
+      await loadTree(); await reloadNote(); renderTree();
     }
-    setStatus(tr('Synced {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }), true);
+    if (!S.dirty) setStatus(tr('Synced {time}', { time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }), true);
     if (!silent) toast([tr('Pushed {pushed}, pulled {pulled}', { pushed: r.pushed, pulled: r.pulled }), r.merged ? tr('{n} edited on two devices, combined', { n: r.merged }) : null, r.conflicts ? tr('{n} conflict copy', { n: r.conflicts }) : null, r.errors ? tr('{n} rejected file(s)', { n: r.errors }) : null].filter(Boolean).join(', '));
     // shown even for automatic syncs: older copies should never appear on their own
     if (r.trashed_missing) showToast(h('div', { class: 'toast', role: 'alert' }, tr('This device had not synced for more than 180 days. {n} item(s) deleted elsewhere in the meantime were moved to the trash here instead of coming back. Restore them from the trash if you still need them.', { n: r.trashed_missing })), 12000);
@@ -67,17 +66,19 @@ export function startAutoSync() {
 /** Lock pushes the last changes first, so another device sees them at once (phones also sync
  * when sent to the background). The sync is given at most 5 s: locking never waits on a slow cloud. */
 export async function lockNow() {
-  await flush();
+  const kept = await flush();
   if (S.sync && S.set.auto_sync) {
     for (let i = 0; S.syncing && i < 50; i++) await new Promise((r) => setTimeout(r, 100));
     await Promise.race([doSync(true), new Promise((r) => setTimeout(r, 5000))]);
   }
-  try { await api('lock'); } catch (_) { /* already locked */ } showUnlock();
+  try { await api('lock'); } catch (_) { /* already locked */ }
+  showUnlock(kept ? '' : tr('Your last changes could not be saved before locking.'));
 }
 
 document.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || S.view !== 'main') return;
   if (e.key === 'l' || e.key === 'L') { e.preventDefault(); lockNow(); }
+  if (document.querySelector('.ov')) return;                 // a dialog is open: its keys are its own
   if ((e.key === 'b' || e.key === 'B') && !(/** @type {Element} */ (e.target)).closest?.('textarea,input')) { e.preventDefault(); toggleSide(); }
   if (e.key === 'e' || e.key === 'E') { e.preventDefault(); togglePreview(); }
   if ((e.key === 'o' || e.key === 'O') && !e.altKey) { e.preventDefault(); openSwitcher(); }
@@ -128,8 +129,18 @@ function back() {
 const root = document.documentElement;
 if (window.visualViewport) {
   const vv = window.visualViewport;
-  const kb = () => root.style.setProperty('--kb', Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) + 'px');
+  const kb = () => {
+    const now = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    const grew = now > (parseInt(root.style.getPropertyValue('--kb'), 10) || 0);
+    root.style.setProperty('--kb', now + 'px');
+    // the keyboard came up over the line that was tapped: bring it back in sight
+    const ta = document.activeElement; if (grew && S.mobile && ta?.matches('.doc textarea')) showCaret(ta);
+  };
   vv.addEventListener('resize', kb); vv.addEventListener('scroll', kb);
+  // iOS may also settle the keyboard after a tap without telling the page: the bar would stay behind
+  // the keyboard's own. Measure again when a field gets the focus, and at each input.
+  document.addEventListener('focusin', () => { for (const ms of [100, 400, 900]) setTimeout(kb, ms); });
+  document.addEventListener('input', kb, true);
   // A fold or rotation resizes the whole window, and iOS may settle the keyboard after it
   // without a viewport event: measure again then, and once more when it has settled.
   window.addEventListener('resize', () => { kb(); requestAnimationFrame(kb); setTimeout(kb, 400); });
@@ -137,7 +148,8 @@ if (window.visualViewport) {
 /* The paragraph being edited is as tall as its text; a new width (a fold, a rotation, a resized
  * window) rewraps it, so measure it again. */
 window.addEventListener('resize', () => document.querySelectorAll('textarea.lped').forEach((t) => {
-  const ta = /** @type {HTMLTextAreaElement} */ (t); ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px';
+  const ta = /** @type {HTMLTextAreaElement} */ (t); const page = ta.closest('.doc'); const top = page?.scrollTop ?? 0;
+  ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; if (page) page.scrollTop = top;
 }));
 const writing = () => !!(/** @type {Element | null} */ (document.activeElement))?.closest?.('.doc textarea');
 document.addEventListener('focusin', () => root.classList.toggle('typing', writing()));
@@ -177,7 +189,7 @@ window.addEventListener('click', (e) => {
   const a = /** @type {HTMLAnchorElement | null} */ (/** @type {Element} */ (e.target).closest?.('a[target="_blank"]'));
   if (!a) return;
   e.preventDefault();
-  A('open_link', { url: a.href }).catch((err) => toast(err.message));
+  A('open_link', { url: a.href }).catch(oops);
 });
 
 (async () => {

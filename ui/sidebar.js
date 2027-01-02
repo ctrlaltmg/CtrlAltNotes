@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* CtrlAltNotes UI: the sidebar: tree, tags, archive, trash, drag and drop. */
-import { $app, A, S, clear, h, toast } from './core.js';
+import { $app, A, S, clear, h, toast, oops } from './core.js';
 import { openNote, renderDoc, togglePreview } from './editor.js';
 import { openGraph, openToday } from './extras.js';
 import { tr } from './i18n.js';
@@ -63,7 +63,7 @@ export function canDrop(target) {
 export async function doMove(target) {
   const d = S.drag; S.drag = null; if (!d) return;
   try { await A('move_item', { id: d.id, parent: target }); if (target) S.open.add(target); await refresh(); }
-  catch (e) { toast(e.message || tr('Could not move it.')); }
+  catch (e) { oops(e, tr('Could not move it.')); }
 }
 export const dragRow = (row, id, kind) => {
   row.draggable = true;
@@ -124,7 +124,7 @@ document.addEventListener('touchend', endSwipe); document.addEventListener('touc
 export function draw() {
   clear($app);
   const q = h('input', { class: 'search', type: 'search', placeholder: tr('Search'), 'aria-label': tr('Search'), value: S.q });
-  q.addEventListener('input', async () => { S.q = q.value; await renderTree(); q.focus(); });
+  q.addEventListener('input', () => { S.q = q.value; renderTree(); });
   const treeBox = h('div', { class: 'tree', id: 'tree', role: 'tree' });
   treeBox.addEventListener('dragover', (e) => {            // dropping on the empty part of the list = top level
     if (!S.drag || !canDrop(null)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; treeBox.classList.add('droproot');
@@ -189,7 +189,8 @@ function swipeHint() {
   setTimeout(show, 700);
 }
 
-export function flat(node, depth, out) { for (const f of node.folders) { out.push([f, depth]); flat(f, depth + 1, out); } return out; }
+/* Every folder with its depth, without folder `skip` and what is in it. */
+export function flat(node, depth, out, skip) { for (const f of node.folders) if (f.id !== skip) { out.push([f, depth]); flat(f, depth + 1, out, skip); } return out; }
 
 export function setSide(v, tag) {
   S.side = v; S.tag = tag || ''; S.q = ''; const q = /** @type {HTMLInputElement | null} */ (document.querySelector('.search')); if (q) q.value = '';
@@ -201,10 +202,11 @@ export const vhead = (title, extra) => h('div', { class: 'vhead' },
   h('span', { class: 'vt' }, title), extra || null);
 export let treeGen = 0;
 export async function renderTree() {
-  const real = document.getElementById('tree'); if (!real) return;
+  const real = document.getElementById('tree'); if (!real || !S.tree) return;
   // rows are built off-screen; only the newest call is drawn (two redraws may overlap)
   const gen = ++treeGen, box = document.createDocumentFragment();
-  try { await fillTree(box); } finally { if (gen === treeGen && real.isConnected) { clear(real); real.append(box); } }
+  try { await fillTree(box); } catch (e) { if (gen === treeGen) oops(e); return; }       // the list stays as it was
+  if (gen === treeGen && real.isConnected) { clear(real); real.append(box); }
 }
 export async function fillTree(box) {
   if (S.q.trim()) {

@@ -39,7 +39,7 @@ the push guard and the alpha gate read.
 | Command | Runs | Time (M4, warm) | When |
 |---|---|---|---|
 | `scripts/test.sh fast` | rustfmt, clippy, every Rust test (debug, optimised dependencies), UI safety, syntax, types, strings | ~35 s | while working; pre-commit hook |
-| `scripts/test.sh browser` | the six browser suites **in parallel**, each with its own vault, port and browser | ~95 s (134 s in sequence) | after UI changes |
+| `scripts/test.sh browser` | the seven browser suites **in parallel**, each with its own vault, port and browser | ~95 s (134 s in sequence) | after UI changes |
 | `scripts/test.sh gate` | `scripts/check.sh`: release tests, audit, deny, gitleaks, licence lines | a few minutes | before a push |
 | `scripts/test.sh full` | gate, then browser | | **required before every push** |
 | `scripts/test.sh ios` / `android` / `mobile` | iPhone/iPad simulator app, Android APK | minutes | phone or tablet changes |

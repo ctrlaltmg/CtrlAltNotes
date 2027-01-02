@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* SPDX-FileCopyrightText: 2026 CtrlAltNotes contributors */
 /* CtrlAltNotes UI: the settings popup, password and key changes, export. */
-import { A, S, THEMES, applyTheme, bioLabel, clear, h, toast } from './core.js';
-import { flush, renderDoc } from './editor.js';
+import { A, S, THEMES, applyTheme, bioLabel, clear, h, toast, oops, attempt, why } from './core.js';
+import { allSaved, flush, renderDoc } from './editor.js';
 import { importNotes } from './extras.js';
 import { LANGUAGES, languageCode, languagePref, setLanguage, systemLanguage, tr } from './i18n.js';
 import { doSync, startAutoSync } from './main.js';
@@ -24,7 +24,7 @@ export function toggle(label, desc, key, onSet) {
   const paint = () => sw.setAttribute('aria-checked', String(!!S.set[key]));
   sw.addEventListener('click', async (e) => {
     e.stopPropagation();
-    try { await setPref(key, !S.set[key]); if (onSet) onSet(); } catch (err) { toast(err.message || tr('Could not save the setting.')); }
+    try { await setPref(key, !S.set[key]); if (onSet) onSet(); } catch (err) { oops(err, tr('Could not save the setting.')); }
     paint();
   });
   return h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, label), h('small', {}, desc)), sw);
@@ -39,7 +39,7 @@ export function autoLockRow() {
   sel.addEventListener('change', async () => {
     const v = parseInt(sel.value, 10);
     try { await A('set_settings', { auto_lock: v }); S.set.auto_lock = v; S.idle = v; small.textContent = v === 0 ? tr('Never locks by itself. Anyone who can use this computer can read your notes until you lock, close the window or quit.') : tr('Locks after this much inactivity, when the window closes, and on quit.'); }
-    catch (e) { toast(e.message); sel.value = String(S.set.auto_lock); }
+    catch (e) { oops(e); sel.value = String(S.set.auto_lock); }
   });
   return h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Auto-lock after')), small), sel);
 }
@@ -52,7 +52,7 @@ export function leaveLockRow() {
   sel.addEventListener('change', async () => {
     const v = parseInt(sel.value, 10);
     try { await A('set_settings', { leave_lock: v }); S.set.leave_lock = v; small.textContent = say(v); }
-    catch (e) { toast(e.message); sel.value = String(S.set.leave_lock); }
+    catch (e) { oops(e); sel.value = String(S.set.leave_lock); }
   });
   return h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Lock when leaving the app')), small), sel);
 }
@@ -67,7 +67,7 @@ export function openSettings() {
     const th = h('select', { id: 'set-theme', 'aria-label': tr('Theme') }, ...THEMES().map(([v, l]) => { const o = h('option', { value: v }, l); if (v === S.theme) o.selected = true; return o; }));
     th.addEventListener('change', async () => {
       const prev = S.theme; applyTheme(th.value);
-      try { await A('set_theme', { theme: th.value }); } catch (e) { applyTheme(prev); th.value = prev; toast(e.message || tr('Could not save the setting.')); }
+      try { await A('set_theme', { theme: th.value }); } catch (e) { applyTheme(prev); th.value = prev; oops(e, tr('Could not save the setting.')); }
     });
     // each language is listed in its own name; "System" says which one that is now
     const nameOf = (c) => (LANGUAGES.find(([x]) => x === c) || LANGUAGES[0])[1];
@@ -75,7 +75,7 @@ export function openSettings() {
       ...[['system', tr('System ({name})', { name: nameOf(systemLanguage()) })], ...LANGUAGES].map(([v, l]) => { const o = h('option', { value: v }, l); if (v === languagePref()) o.selected = true; return o; }));
     lang.addEventListener('change', async () => {
       const prev = languagePref();
-      try { await A('set_language', { language: lang.value }); } catch (e) { lang.value = prev; toast(e.message || tr('Could not save the setting.')); return; }
+      try { await A('set_language', { language: lang.value }); } catch (e) { lang.value = prev; oops(e, tr('Could not save the setting.')); return; }
       setLanguage(lang.value);
       draw(); openSettings();        // redraw everything in the new language, with Settings still open
     });
@@ -83,21 +83,21 @@ export function openSettings() {
       h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Theme')), h('small', {}, tr('Dark, light, or follow the operating system setting.'))), th),
       h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Language')), h('small', {}, tr('The language of the app. System follows your computer or phone.'))), lang));
     /* Security */
-    const canQuick = S.deviceQuick || window.CANQuick.supported();
+    const canQuick = S.deviceQuick || (!S.mobile && window.CANQuick.supported());      // phones: only the phone's own fingerprint or face
     const quickRow = h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, S.deviceQuick ? bioLabel() : tr('Security key / fingerprint unlock')),
-      h('small', {}, !canQuick ? tr('Not available on this device. Your password and recovery key still work.') : S.quick ? tr('Enabled. Your password and recovery key still work.')
+      h('small', {}, !canQuick && !S.quick ? tr('Not available on this device. Your password and recovery key still work.') : S.quick ? tr('Enabled. Your password and recovery key still work.')
         : S.deviceQuick ? tr('Unlock with your fingerprint or face instead of typing the password.') : tr('Unlock with a YubiKey, Touch ID or Windows Hello instead of typing the password.'))),
-      canQuick ? h('button', { onclick: S.quick ? removeQuick : enrollQuick }, S.quick ? tr('Remove') : tr('Set up…')) : null);
+      canQuick || S.quick ? h('button', { onclick: S.quick ? removeQuick : enrollQuick }, S.quick ? tr('Remove') : tr('Set up…')) : null);
     body.append(h('h3', {}, tr('Security')),
       h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Password')), h('small', {}, tr('Changing it issues a new recovery key and removes security-key unlock.'))), h('button', { onclick: () => { close(); changePassword(); } }, tr('Change…'))),
       h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Encryption key')), h('small', {}, tr('Re-encrypts every note with a new key, so an old copy of the key reads nothing new. Issues a new recovery key; your other devices switch at their next unlock.'))), h('button', { onclick: () => { close(); rotateKey(); } }, tr('Replace…'))),
       quickRow,
       autoLockRow(),
-      S.mobile ? leaveLockRow() : null,
+      ...(S.mobile ? [leaveLockRow()] : []),
       h('h3', {}, tr('Sync')),
       toggle(tr('Sync automatically'), S.sync ? tr('Syncs with “{place}” every {n} s while the vault is unlocked.', { place: S.syncLabel, n: S.set.sync_interval }) : tr('Takes effect once a sync location is chosen.'), 'auto_sync'));
     const iv = h('select', { 'aria-label': tr('Sync interval') }, ...[[15, tr('15 seconds')], [30, tr('30 seconds')], [60, tr('1 minute')], [300, tr('5 minutes')], [900, tr('15 minutes')]].map(([v, l]) => { const o = h('option', { value: String(v) }, l); if (v === S.set.sync_interval) o.selected = true; return o; }));
-    iv.addEventListener('change', async () => { try { await A('set_settings', { sync_interval: parseInt(iv.value, 10) }); S.set.sync_interval = parseInt(iv.value, 10); startAutoSync(); } catch (e) { toast(e.message); } });
+    iv.addEventListener('change', async () => { try { await A('set_settings', { sync_interval: parseInt(iv.value, 10) }); S.set.sync_interval = parseInt(iv.value, 10); startAutoSync(); } catch (e) { oops(e); } });
     body.append(h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Sync interval'))), iv));
     if (S.mobile && !S.canPickFile) {
       body.append(h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Sync location')), h('small', {}, tr('Not available on phones yet: phones cannot share a folder with your cloud app. Notes stay on this phone, encrypted.')))));
@@ -105,12 +105,12 @@ export function openSettings() {
     if (S.canPickFile && !S.canPick) {
       body.append(h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Sync location')), h('small', {}, S.sync ? tr('File: {place}', { place: S.syncLabel }) : tr('Not set'))),
         h('span', { class: 'btnrow' }, h('button', { onclick: () => chooseSync('bundle').then(render) }, tr('Existing file…')), h('button', { onclick: () => chooseSync('bundle', true).then(render) }, tr('New sync file…')),
-          S.sync ? h('button', { onclick: async () => { await A('clear_sync'); await refreshStatus(); draw(); render(); } }, tr('Stop')) : null)));
+          S.sync ? h('button', { onclick: attempt(async () => { await A('clear_sync'); await refreshStatus(); draw(); render(); }) }, tr('Stop')) : null)));
     }
     if (S.canPick) {
       body.append(h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Sync location')), h('small', {}, S.sync ? (S.sync === 'folder' ? tr('Folder: {place}', { place: S.syncLabel }) : tr('File: {place}', { place: S.syncLabel })) : tr('Not set'))),
         h('span', { class: 'btnrow' }, h('button', { onclick: () => chooseSync('folder').then(render) }, tr('Folder…')), h('button', { onclick: () => chooseSync('bundle').then(render) }, tr('File…')),
-          S.sync ? h('button', { onclick: async () => { await A('clear_sync'); await refreshStatus(); draw(); render(); } }, tr('Stop')) : null)));
+          S.sync ? h('button', { onclick: attempt(async () => { await A('clear_sync'); await refreshStatus(); draw(); render(); }) }, tr('Stop')) : null)));
     }
     /* Editor */
     body.append(h('h3', {}, tr('Editor')),
@@ -120,14 +120,14 @@ export function openSettings() {
       h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('When the app opens')), h('small', {}, tr('What you see first after unlocking: an empty page, or the note you edited most recently.'))),
         (() => {
           const sel = h('select', { id: 'set-start_note', 'aria-label': tr('When the app opens') }, ...[['blank', tr('Blank page')], ['last', tr('Last edited note')]].map(([v, l]) => { const o = h('option', { value: v }, l); if (v === S.set.start_note) o.selected = true; return o; }));
-          sel.addEventListener('change', async () => { try { await setPref('start_note', sel.value); } catch (e) { toast(e.message); sel.value = S.set.start_note; } });
+          sel.addEventListener('change', async () => { try { await setPref('start_note', sel.value); } catch (e) { oops(e); sel.value = S.set.start_note; } });
           return sel;
         })()));
     /* Updates (only where the app can update itself) */
     body.append(...updatesRows());
     /* Data */
-    body.append(h('h3', {}, tr('Data')), h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Import notes')), h('small', {}, tr('From Evernote, Notion, Obsidian, Apple Notes, Google Keep, OneNote, Joplin, Bear, Standard Notes, Simplenote, Day One and more: a .zip, an .enex or a folder. Everything is encrypted as it is imported.'))), h('button', { onclick: () => { close(); importNotes(); } }, tr('Import…'))),
-      h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Export to Markdown files')), h('small', {}, S.canPick ? tr('Choose which folders and notes to export. Exported files are NOT encrypted.') : tr('Choose which folders and notes to export. Your browser saves them to its Downloads folder. They are NOT encrypted.'))), h('button', { onclick: () => { close(); exportMd(); } }, tr('Export…'))));
+    body.append(...[h('h3', {}, tr('Data')), h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Import notes')), h('small', {}, tr('From Evernote, Notion, Obsidian, Apple Notes, Google Keep, OneNote, Joplin, Bear, Standard Notes, Simplenote, Day One and more: a .zip, an .enex or a folder. Everything is encrypted as it is imported.'))), h('button', { onclick: () => { close(); importNotes(); } }, tr('Import…'))),
+      S.mobile && !S.canSave ? null : h('div', { class: 'srow' }, h('span', { class: 'stext' }, h('b', {}, tr('Export to Markdown files')), h('small', {}, S.canSave ? tr('Choose which folders and notes to export. Exported files are NOT encrypted.') : tr('Choose which folders and notes to export. Your browser saves them to its Downloads folder. They are NOT encrypted.'))), h('button', { onclick: () => { close(); exportMd(); } }, tr('Export…')))].filter((x) => x !== null));
   };
   async function enrollQuick() {
     if (S.deviceQuick) {
@@ -135,7 +135,7 @@ export function openSettings() {
         h('div', { class: 'hint' }, tr('You will be asked to touch your key or use your fingerprint.')));
       if (!d) return;
       try { await A('quick_enroll_device', { password: d.pw, label: bioLabel(), lang: languageCode() }); await refreshStatus(); toast(tr('Enabled.')); render(); }
-      catch (e) { if (e.code !== 'cancelled') toast(e.message || tr('Could not set up.')); }
+      catch (e) { oops(e, tr('Could not set up.')); }
       return;
     }
     const r = await dialog(tr('Set up security key / fingerprint'), [{ name: 'pw', label: tr('Current password'), type: 'password' }, { name: 'label', label: tr('Name (e.g. YubiKey)'), value: tr('Security key') }], tr('Continue'),
@@ -145,9 +145,9 @@ export function openSettings() {
       const info = await window.CANQuick.enroll();
       await A('quick_enroll', { password: r.pw, secret: info.secret, cred_id: info.cred_id, salt: info.salt, rp_id: info.rp_id, label: r.label || tr('Security key') });
       await refreshStatus(); toast(tr('Enabled.')); render();
-    } catch (e) { toast(e.message || tr('Could not set up.')); }
+    } catch (e) { oops(e, tr('Could not set up.')); }
   }
-  async function removeQuick() { try { await A('quick_remove'); await refreshStatus(); render(); toast(tr('Removed.')); } catch (e) { toast(e.message); } }
+  async function removeQuick() { try { await A('quick_remove'); await refreshStatus(); render(); toast(tr('Removed.')); } catch (e) { oops(e); } }
   const ov = h('div', { class: 'ov' }, h('div', { class: 'dlg wide', role: 'dialog', 'aria-label': tr('Settings') },
     h('div', { class: 'dhead' }, h('h2', {}, tr('Settings')), h('button', { 'aria-label': tr('Close settings'), onclick: close }, tr('Close'))), body));
   ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
@@ -156,10 +156,10 @@ export function openSettings() {
 }
 export async function chooseSync(kind, create) {
   try { await A('set_sync', create ? { kind, create: true } : { kind }); await refreshStatus(); draw(); startAutoSync(); toast(tr('Sync location set.')); doSync(true); }
-  catch (e) { if (e.code !== 'cancelled') toast(e.message); }
+  catch (e) { oops(e); }
 }
 export async function changePassword() {
-  await flush();
+  if (!(await allSaved())) return;
   const err = h('div', { class: 'err' });
   const old = h('input', { type: 'password', autocomplete: 'current-password', placeholder: tr('Current password'), 'aria-label': tr('Current password') });
   const go = h('button', { type: 'submit', class: 'primary', disabled: true }, tr('Change'));
@@ -169,15 +169,15 @@ export async function changePassword() {
   const ov = h('div', { class: 'ov' }, form);
   ov.addEventListener('click', (e) => e.stopPropagation());
   form.addEventListener('submit', async (e) => {
-    e.preventDefault(); err.textContent = '';
+    e.preventDefault(); err.textContent = ''; go.disabled = true;
     try { const r = await A('change_password', { old: old.value, new: f.pw.value }); ov.remove(); showRecovery(r.recovery_key, async () => { await showMain(); }, tr('Your NEW recovery key')); }
-    catch (x) { err.textContent = x.message || tr('Could not change password.'); }
+    catch (x) { err.textContent = why(x, tr('Could not change password.')); go.disabled = !f.state.valid; }
   });
-  document.body.append(ov); old.focus();
+  document.body.append(ov); if (!S.mobile) old.focus();
 }
 
 export async function rotateKey() {
-  await flush();
+  if (!(await allSaved())) return;
   const err = h('div', { class: 'err' });
   const pw = h('input', { type: 'password', autocomplete: 'current-password', placeholder: tr('Password'), 'aria-label': tr('Password') });
   const go = h('button', { type: 'submit', class: 'primary' }, tr('Replace key'));
@@ -189,9 +189,9 @@ export async function rotateKey() {
   form.addEventListener('submit', async (e) => {
     e.preventDefault(); err.textContent = ''; go.disabled = true;
     try { const r = await A('rotate_key', { password: pw.value }); pw.value = ''; ov.remove(); showRecovery(r.recovery_key, async () => { await showMain(); }, tr('Your NEW recovery key')); }
-    catch (x) { err.textContent = x.message || tr('Could not replace the key.'); go.disabled = false; }
+    catch (x) { err.textContent = why(x, tr('Could not replace the key.')); go.disabled = false; }
   });
-  document.body.append(ov); pw.focus();
+  document.body.append(ov); if (!S.mobile) pw.focus();
 }
 
 /* Hand a file to the browser's own download (lands in the Downloads folder). */
@@ -209,7 +209,7 @@ export async function exportMd() {
   await flush(); const tree = await A('tree');
   const picked = new Set(); const boxes = new Map();   // id -> checkbox
   const count = h('span', { class: 'hint' }, tr('Nothing selected'));
-  const go = h('button', { type: 'button', class: 'primary', disabled: true }, S.canPick ? tr('Choose destination…') : tr('Download'));
+  const go = h('button', { type: 'button', class: 'primary', disabled: true }, S.canSave ? tr('Choose destination…') : tr('Download'));
   const upd = () => { count.textContent = picked.size ? tr('{n} item(s) selected (folders include everything inside)', { n: picked.size }) : tr('Nothing selected'); go.disabled = !picked.size; };
   const setAll = (node, on) => { for (const f of node.folders) { setOne(f.id, on); setAll(f, on); } for (const n of node.notes) setOne(n.id, on); };
   const setOne = (id, on) => { const b = boxes.get(id); if (b) b.checked = on; if (on) picked.add(id); else picked.delete(id); };
@@ -237,11 +237,12 @@ export async function exportMd() {
     h('div', { class: 'btns' }, h('button', { type: 'button', onclick: () => ov.remove() }, tr('Cancel')), go)));
   ov.addEventListener('click', (e) => e.stopPropagation());
   go.addEventListener('click', async () => {
+    go.disabled = true;
     try {
-      if (S.canPick) { const r = await A('export_markdown', { ids: Array.from(picked) }); ov.remove(); toast(tr('Exported {n} note(s). They are unencrypted.', { n: r.count })); }
+      if (S.canSave) { const r = await A('export_markdown', { ids: Array.from(picked) }); ov.remove(); toast(tr('Exported {n} note(s). They are unencrypted.', { n: r.count })); }
       else { const r = await A('export_download', { ids: Array.from(picked) }); saveDownload(r); ov.remove(); toast(tr('Downloaded {n} note(s) to your Downloads folder. They are unencrypted.', { n: r.count })); }
     }
-    catch (e) { if (e.code !== 'cancelled') toast(e.message); }
+    catch (e) { oops(e); go.disabled = !picked.size; }
   });
   document.body.append(ov);
 }
