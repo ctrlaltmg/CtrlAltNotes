@@ -246,14 +246,224 @@ def desktop(b):
         pg.unroute("**/api/add_attachment"); d.reload()
         text = d.body(a); assert "xx" not in text and text.index("[one.txt]") < text.index("[two.txt]"), repr(text)
 
+    @case("attaching more than 20 files says that the rest were left out")
+    def _():
+        d.reload(); d.open("Beta")
+        with pg.expect_file_chooser() as fc: pg.get_by_role("button", name=re.compile("^Attach")).click()
+        fc.value.set_files([{"name": f"f{i}.txt", "mimeType": "text/plain", "buffer": b"hi"} for i in range(21)])
+        expect(pg.locator(".toast", has_text="Only the first 20")).to_be_visible(timeout=3000)
+
+    @case("locking when the last changes cannot be saved says so")
+    def _():
+        d.reload(); d.open("Alpha"); d.answer("update_note", "disk full"); ed.fill("lost"); pg.keyboard.press("ControlOrMeta+l")
+        expect(pg.locator(".lock .err")).to_have_text(re.compile("could not be saved")); pg.unroute("**/api/update_note")
+
+    @case("no keyboard or web engine learns the recovery key, a shown password or a note's name")
+    def _():
+        rec = pg.locator(".lock input"); pg.get_by_role("button", name="Use recovery key").click()
+        for k, v in {"type": "text", "autocorrect": "off", "autocapitalize": "off", "spellcheck": "false"}.items(): expect(rec).to_have_attribute(k, v)
+        pg.get_by_role("button", name="Use password").click()
+        left = pg.evaluate("""() => import('/menus.js').then((m) => { m.ask('Title', ''); return [...document.querySelectorAll('.ov input')].map((i) => i.autocomplete); })""")
+        assert left == ["off"], left
+        pg.keyboard.press("Escape")
+
+    @case("a double Enter on the lock screen counts as one try")
+    def _():
+        tries = []; pg.on("request", lambda r: tries.append(1) if r.url.endswith("/api/unlock") else None)
+        pg.get_by_label("Password").fill("wrong"); pg.locator(".lock form").evaluate("f => { f.requestSubmit(); f.requestSubmit(); }")
+        expect(pg.locator(".lock .err")).to_have_text("Could not unlock."); assert len(tries) == 1, tries
+
     @case("the desktop page has no script errors")
+    def _(): assert not d.errors, d.errors
+    d.close()
+
+
+def syncing(b):
+    cloud = tempfile.mkdtemp()
+    d = Host(b, "--sync-folder", cloud); pg = d.page
+    a = d.note("Shared", "first"); d.call("sync_now"); d.reload()
+    ed = pg.get_by_label("Markdown", exact=True)
+    PULL = {"pushed": 0, "pulled": 1, "conflicts": 0, "errors": 0, "rolled_back": 0, "unchanged": 0, "merged": 0, "purged": 0, "trashed_missing": 0}
+
+    def another_device(body):
+        """Another device changes the open note, and the next automatic sync brings it in."""
+        d.call("update_note", id=a, body=body); d.answer("sync_now", PULL)
+        pg.evaluate("import('/main.js').then((m) => m.doSync(true))"); pg.wait_for_timeout(500); pg.unroute("**/api/sync_now")
+
+    @case("a sync does not take the keyboard from a password field")
+    def _():
+        d.open("Shared"); pg.get_by_role("button", name="Settings").click(); pg.get_by_role("button", name="Change…").click()
+        old = pg.get_by_label("Current password"); expect(old).to_be_focused()
+        another_device("changed elsewhere"); expect(old).to_be_focused()
+        pg.keyboard.type("secret"); expect(old).to_have_value("secret"); pg.get_by_role("button", name="Cancel").click()
+
+    @case("a sync keeps the caret where it was")
+    def _():
+        d.reload(); d.open("Shared"); ed.evaluate("t => { t.focus(); t.setSelectionRange(3, 3); }")
+        another_device("changed elsewhere again"); expect(ed).to_have_value("changed elsewhere again")
+        assert ed.evaluate("t => t.selectionStart") == 3; expect(ed).to_be_focused()
+
+    @case("typing while another device's change arrives keeps both")
+    def _():
+        d.call("update_note", id=a, body="one\ntwo\nthree\nfour"); d.reload(); d.open("Shared"); ed.fill("ONE\ntwo\nthree\nfour")
+        d.call("update_note", id=a, body="one\ntwo\nthree\nFOUR"); pg.wait_for_timeout(1500)
+        assert d.body(a) == "ONE\ntwo\nthree\nFOUR", d.body(a); expect(ed).to_have_value("ONE\ntwo\nthree\nFOUR")
+
+    @case("a drawing being drawn survives a change arriving from another device")
+    def _():
+        pg.get_by_role("button", name="Add a drawing").click(); cv = pg.locator("canvas.dcanvas"); expect(cv).to_be_visible()
+        x = cv.bounding_box(); pg.mouse.move(x["x"] + 40, x["y"] + 40); pg.mouse.down(); pg.mouse.move(x["x"] + 140, x["y"] + 90, steps=5); pg.mouse.up()
+        pg.wait_for_timeout(1500); another_device(d.body(a) + "\n\nfrom elsewhere")
+        pg.get_by_role("button", name="Done").click(); pg.wait_for_timeout(1200)
+        t = d.body(a); assert re.search(r"^k 6 - ", t, re.M) and "from elsewhere" in t, t
+
+    def stroke(dy=0):
+        x = pg.locator("canvas.dcanvas").bounding_box(); pg.mouse.move(x["x"] + 40, x["y"] + 40 + dy); pg.mouse.down(); pg.mouse.move(x["x"] + 140, x["y"] + 90 + dy, steps=5); pg.mouse.up()
+
+    def start(title):
+        n = d.note(title, "start"); d.reload(); d.open(title)
+        pg.get_by_role("button", name="Add a drawing").click(); expect(pg.locator("canvas.dcanvas")).to_be_visible(); return n
+
+    def pull(): d.answer("sync_now", PULL); pg.evaluate("import('/main.js').then((m) => m.doSync(true))"); pg.wait_for_timeout(400); pg.unroute("**/api/sync_now")
+
+    @case("a drawing undone to nothing does not take another device's text with it")
+    def _():
+        n = start("Undone"); pg.wait_for_timeout(1000)
+        d.call("update_note", id=n, body=d.body(n) + "\n\nfrom elsewhere"); pull()
+        stroke(); pg.wait_for_timeout(1000); pg.get_by_role("button", name="Undo").click(); pg.get_by_role("button", name="Done").click()
+        pg.wait_for_timeout(1200); t = d.body(n); assert "from elsewhere" in t and "```" not in t, t
+
+    @case("drawing goes on after another device deletes the note, trashes it or removes the drawing")
+    def _():
+        for how in ("deleted", "trashed", "removed"):
+            n = start("Pad " + how); stroke(); pg.wait_for_timeout(1000); pull()
+            if how == "removed": d.call("update_note", id=n, body="start\n\nother text")
+            else: d.call("trash_item", id=n)
+            if how == "deleted": d.call("delete_forever", id=n)
+            pull(); stroke(60); pg.wait_for_timeout(1000); stroke(120); pg.get_by_role("button", name="Done").click(); pg.wait_for_timeout(1200)
+            found = [x for x in d.call("tree")["notes"] if x["title"] == "Pad " + how]; assert len(found) == 1, (how, found)
+            t = d.body(found[0]["id"]); assert len(re.findall(r"^k 6 - ", t, re.M)) == 3, (how, t)
+
+    @case("a sync leaves the title alone while it is being written")
+    def _():
+        d.reload(); d.open("Shared"); ti = pg.get_by_label("Title"); ti.click(); ti.fill("Plan "); pg.wait_for_timeout(1000)
+        another_device("text from elsewhere"); expect(ti).to_be_focused(); pg.keyboard.type("B"); expect(ti).to_have_value("Plan B")
+        ed.click(); expect(ed).to_have_value("text from elsewhere"); expect(ti).to_have_value("Plan B")
+        ti.fill("Shared"); pg.wait_for_timeout(1000)
+
+    @case("a note deleted on another device closes, and typing never breaks")
+    def _():
+        d.reload(); d.open("Shared"); d.call("trash_item", id=a); d.call("delete_forever", id=a)
+        d.answer("sync_now", PULL); pg.evaluate("import('/main.js').then((m) => m.doSync(true))")
+        expect(pg.locator("#doc .empty")).to_be_visible(timeout=3000); pg.unroute("**/api/sync_now"); assert not d.errors, d.errors
+    d.close()
+
+
+def updating(b):
+    d = Host(b); pg = d.page; d.note("Memo", "memo"); d.reload(); d.open("Memo")
+
+    @case("an update offered while typing is not accepted by the next key")
+    def _():
+        calls = []; pg.route("**/api/install_update", lambda r: (calls.append(1), r.fulfill(status=200, content_type="application/json", body="{}")))
+        d.answer("check_update", {"available": True, "version": "9.9.9"})
+        pg.get_by_label("Markdown", exact=True).focus()
+        pg.evaluate("Promise.all([import('/core.js'), import('/updates.js')]).then(([c, u]) => { c.S.updates = 'install'; u.check(true); })")
+        expect(pg.locator(".dlg")).to_be_visible(); pg.keyboard.press("Space"); pg.keyboard.press("Enter"); pg.wait_for_timeout(300)
+        assert not calls
+    d.close()
+
+
+def phone(b):
+    d = Host(b, "--phone", viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True); pg = d.page
+    a = d.note("Pocket", "hello"); lk = d.note("Sealed", "secret"); d.call("lock_note", id=lk, password=PW)
+    d.call("set_settings", start_note="last"); d.reload()
+    pg.evaluate("localStorage.setItem('can.swiped', '1')")
+    openid = lambda i: pg.evaluate("(i) => import('/editor.js').then((m) => m.openNote(i))", i)
+
+    @case("phone: tapping into a long paragraph keeps the page there, and the line stays above the bar")
+    def _():
+        i = d.note("Lines", "\n".join(f"line {k}" for k in range(1200))); openid(i); expect(pg.locator(".lpb")).to_have_count(1)
+        pg.evaluate("() => { const e = document.getElementById('doc'); e.scrollTop = e.scrollHeight / 3; }"); pg.touchscreen.tap(150, 500)
+        expect(pg.locator("textarea.lped")).to_be_focused(); assert pg.evaluate(HIDDEN) == 0, "after the tap"
+        top = pg.evaluate("document.getElementById('doc').scrollTop"); assert top > 500, top
+        pg.keyboard.type("abc"); assert pg.evaluate(HIDDEN) == 0, "typing"
+        assert abs(pg.evaluate("document.getElementById('doc').scrollTop") - top) < 60, "the page does not jump"
+        pg.keyboard.insert_text("pasted\n" * 100); assert pg.evaluate(HIDDEN) == 0, "after a long paste"
+        pg.evaluate("() => { const t = document.activeElement, p = t.value.indexOf('line 700'); t.setSelectionRange(p, p); }"); pg.keyboard.type("HERE ")
+        bar = pg.locator(".tbar").bounding_box(); page = pg.locator("#doc").bounding_box(); assert page["y"] + page["height"] <= bar["y"] + 1, "the page ends above the bar"
+        pg.get_by_role("button", name="Done").click(); expect(pg.locator(".lpb")).to_have_count(1); pg.wait_for_timeout(300)
+        seen = pg.evaluate("""() => { const w = document.createTreeWalker(document.querySelector('.lp'), 4); let n; while ((n = w.nextNode())) { const k = n.data.indexOf('HERE'); if (k >= 0) { const r = document.createRange(); r.setStart(n, k); r.setEnd(n, k + 4); return r.getBoundingClientRect().top; } } return null; }""")
+        assert seen is not None and page["y"] < seen < 844, ("after Done", seen)
+
+    @case("phone on its side, formatted editing off: the line being written stays in sight")
+    def _():
+        formatted = lambda on: pg.evaluate("(on) => import('/core.js').then(c => { c.S.set.live_preview = on; })", on)
+        i = d.note("Low", LONG); formatted(False); pg.set_viewport_size({"width": 700, "height": 290}); openid(i)
+        ta = pg.locator("textarea.ed"); ta.tap(); ta.press("ControlOrMeta+End"); pg.keyboard.type("the end")
+        assert pg.evaluate(HIDDEN) == 0, pg.evaluate(HIDDEN)
+        formatted(True); pg.set_viewport_size({"width": 390, "height": 844})
+
+    @case("phone: a screen reader or a keyboard can start writing in an empty note")
+    def _():
+        e = d.note("Empty", ""); openid(e); expect(pg.get_by_label("Title")).to_have_value("Empty")
+        pg.get_by_role("button", name="Write in Markdown…").press("Enter"); pg.keyboard.type("first words"); pg.wait_for_timeout(1200)
+        assert d.body(e) == "first words", d.body(e)
+
+    @case("phone: a drawing is saved when the app is left before pressing Done")
+    def _():
+        openid(a); expect(pg.get_by_label("Title")).to_have_value("Pocket")
+        pg.locator(".lpb").tap(); pg.get_by_role("button", name="Add a drawing").click()
+        cv = pg.locator("canvas.dcanvas"); expect(cv).to_be_visible(); x = cv.bounding_box()
+        pg.mouse.move(x["x"] + 40, x["y"] + 40); pg.mouse.down(); pg.mouse.move(x["x"] + 140, x["y"] + 90, steps=5); pg.mouse.up()
+        pg.evaluate("import('/editor.js').then((m) => m.flush())"); pg.wait_for_timeout(400)
+        assert re.search(r"^k 6 - ", d.body(a), re.M), d.body(a)
+        pg.get_by_role("button", name="Undo", exact=True).click(); pg.locator(".ddone").click(); pg.wait_for_timeout(1200)
+        assert d.body(a) == "hello", repr(d.body(a))
+
+    @case("phone: a locked note does not open with its field focused (iOS would ignore the next tap)")
+    def _():
+        openid(lk); expect(pg.get_by_label("Note password")).to_be_visible(); pg.wait_for_timeout(200)
+        assert pg.evaluate("document.activeElement === document.body")
+
+    @case("phone: nor does the plain Markdown editor")
+    def _():
+        d.call("set_settings", live_preview=False); d.reload(); openid(a); pg.wait_for_timeout(300)
+        assert pg.evaluate("document.activeElement === document.body"); d.call("set_settings", live_preview=True)
+
+    @case("phone: closing the import screen ends the file picker's exception to locking")
+    def _():
+        d.reload(); seen = []
+        pg.on("request", lambda r: seen.append(r.post_data) if r.url.endswith("/api/system_sheet") else None)
+        pg.evaluate("import('/extras.js').then((m) => m.importNotes())")
+        with pg.expect_file_chooser() as fc: pg.get_by_role("button", name="Choose files…").click()
+        fc.value.set_files({"name": "a.md", "mimeType": "text/markdown", "buffer": b"hi"}); expect(pg.get_by_text(re.compile("Imported 1"))).to_be_visible()
+        assert seen and json.loads(seen[-1])["open"] is False, seen
+
+    @case("phone: Settings offers no export the phone cannot do")
+    def _():
+        d.reload(); pg.evaluate("import('/settings.js').then((m) => m.openSettings())"); expect(pg.get_by_text("Import notes")).to_be_visible()
+        assert pg.get_by_role("button", name="Export…").count() == 0
+
+    @case("phone: without a fingerprint or face set up, Settings does not offer to use one")
+    def _():
+        d.reload(); pg.evaluate("import('/settings.js').then((m) => m.openSettings())")
+        row = pg.locator(".srow", has_text="fingerprint unlock"); expect(row).to_contain_text("Not available on this device"); expect(row.get_by_role("button")).to_have_count(0)
+
+    @case("phone: a long list of folders to move a note to stays on the screen")
+    def _():
+        for i in range(40): d.call("create_folder", name=f"Folder {i:02}")
+        d.reload(); pg.evaluate("Promise.all([import('/core.js'), import('/menus.js')]).then(([c, m]) => m.moveMenu(20, 300, c.S.tree.notes[0]))")
+        expect(pg.locator(".menu")).to_be_visible(); last = pg.locator(".menu button").last; last.scroll_into_view_if_needed()
+        x = last.bounding_box(); assert x["y"] + x["height"] <= 844, x
+
+    @case("the phone page has no script errors")
     def _(): assert not d.errors, d.errors
     d.close()
 
 
 with sync_playwright() as p:
     b = p.chromium.launch()
-    for part in (desktop,):
+    for part in (desktop, syncing, updating, phone):
         if len(sys.argv) < 3 or part.__name__ in sys.argv[2:]: part(b)
     b.close()
 print(f"{len(passed)} safety checks passed" + (f", {len(failed)} FAILED" if failed else ""))

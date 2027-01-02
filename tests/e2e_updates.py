@@ -9,6 +9,7 @@ Run:  cargo build -p ctrlaltnotes-test-host && python3 tests/e2e_updates.py targ
 """
 import base64, json, os, pathlib, re, subprocess, sys, tempfile
 from playwright.sync_api import sync_playwright, expect
+expect.set_options(timeout=5000 * int(os.environ.get("CAN_SLOW_FACTOR", "1")))   # more only on an emulated processor
 
 BIN = sys.argv[1]
 PW = "Tangerine Lantern Walrus Quartz 92"
@@ -71,11 +72,31 @@ try:
         b = p.chromium.launch()
         errors = []
 
+        # ================================================================ a new vault on a computer: one question at a time
+        ctx = b.new_context(); page = ctx.new_page(); page.on("pageerror", lambda e: errors.append(str(e)))
+        page.add_init_script(SHELL.replace("d.updates = mode;", "d.updates = mode; d.can_pick = true;") % "'install'")
+        page.goto(url)
+        open_vault(page, True)
+        expect(page.get_by_role("dialog", name="Sync your notes")).to_be_visible()
+        page.wait_for_timeout(400)
+        check("a new vault asks where to sync first, with nothing behind that question", page.get_by_role("dialog").count() == 1)
+        page.get_by_role("button", name="Skip").click()
+        ask = page.get_by_role("dialog", name="Check for updates automatically?")
+        expect(ask).to_be_visible()
+        check("and about updates only after that", page.get_by_role("dialog").count() == 1)
+        ask.get_by_role("button", name="Not now").click()
+        page.locator("#doc").get_by_role("button", name="New note").click()
+        expect(page.get_by_role("dialog", name="Note title")).to_be_visible()
+        check("an empty vault on a computer offers a new note itself")
+        page.keyboard.press("Escape")
+        page.get_by_role("button", name="Lock", exact=True).click()
+        ctx.close()
+
         # ================================================================ iPhone / iPad: nothing
         ctx = b.new_context(); page = ctx.new_page(); page.on("pageerror", lambda e: errors.append(str(e)))
         page.add_init_script(SHELL % "null")
         page.goto(url)
-        open_vault(page, True)
+        open_vault(page, False)
         expect(page.get_by_text("No notes yet.")).to_be_visible()
         page.wait_for_timeout(500)
         check("no update question where the app cannot update itself", page.get_by_role("dialog", name="Check for updates automatically?").count() == 0)

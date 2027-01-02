@@ -7,6 +7,7 @@ Run:  cargo build -p ctrlaltnotes-test-host && python3 tests/import_formats.py t
 """
 import base64, binascii, hashlib, io, json, os, re, struct, subprocess, sys, tempfile, zipfile, zlib
 from playwright.sync_api import sync_playwright, expect
+expect.set_options(timeout=5000 * int(os.environ.get("CAN_SLOW_FACTOR", "1")))   # more only on an emulated processor
 
 BIN = sys.argv[1]
 PW = "Tangerine Lantern Walrus Quartz 92"
